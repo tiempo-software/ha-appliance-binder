@@ -23,6 +23,7 @@ from homeassistant.util import dt as dt_util
 
 from . import files as fs
 from .const import (
+    CATEGORIES,
     CONF_APPLIANCE_ID,
     DOMAIN,
     EVENT_UPDATED,
@@ -141,6 +142,12 @@ class BinderRuntime:
             appliance.tasks = self.store.tasks_for(appliance.appliance_id)
             appliances[appliance.appliance_id] = appliance
         self.appliances = appliances
+
+    @callback
+    def categories_in_use(self) -> list[str]:
+        """Return the categories people typed themselves, each spelling once."""
+        typed = {a.category for a in self.appliances.values()} - set(CATEGORIES)
+        return sorted(typed, key=str.casefold)
 
     @callback
     def sync_appliances(self) -> ApplianceChanges:

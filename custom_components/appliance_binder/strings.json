@@ -98,6 +98,7 @@
       "error": {
         "warranty_end_before_purchase": "The warranty end date is before the purchase date.",
         "invalid_website": "Enter a web address such as the maker's support page.",
+        "invalid_category": "Enter a category of up to 60 characters on one line.",
         "unsupported_file_type": "Only PDF, JPEG, PNG and WebP files are accepted.",
         "file_too_large": "The file is too large. PDFs up to 50 MB, images up to 20 MB.",
         "upload_missing": "The upload expired. Choose the file again."
@@ -181,6 +182,9 @@
         "coffee_maker": "Coffee maker",
         "vacuum": "Vacuum",
         "lawn_mower": "Lawn mower",
+        "snow_blower": "Snow blower",
+        "generator": "Generator",
+        "pressure_washer": "Pressure washer",
         "garage_door_opener": "Garage door opener",
         "tool": "Tool",
         "electronics": "Electronics",

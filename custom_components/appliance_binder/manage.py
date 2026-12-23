@@ -23,7 +23,7 @@ from homeassistant.util import dt as dt_util, ulid as ulid_util
 import probatio
 
 from .const import (
-    CATEGORIES,
+    CATEGORY_MAX_LENGTH,
     CONF_APPLIANCE_ID,
     CONF_AREA,
     CONF_CATEGORY,
@@ -60,7 +60,7 @@ def _text(limit: int) -> Any:
 # serves add and edit; a missing field clears the value on edit.
 FIELD_SCHEMA: VolDictType = {
     probatio.Optional(CONF_NAME): _text(_SHORT_TEXT),
-    probatio.Optional(CONF_CATEGORY): probatio.Any(None, probatio.In(CATEGORIES)),
+    probatio.Optional(CONF_CATEGORY): _text(_SHORT_TEXT),
     probatio.Optional(CONF_MANUFACTURER): _text(_SHORT_TEXT),
     probatio.Optional(CONF_MODEL): _text(_SHORT_TEXT),
     probatio.Optional(CONF_MODEL_ID): _text(_SHORT_TEXT),
@@ -90,6 +90,9 @@ MESSAGES = {
     ),
     "unknown_area": "That area does not exist.",
     "invalid_website": "Enter a web address such as the maker's support page.",
+    "invalid_category": (
+        f"Enter a category of up to {CATEGORY_MAX_LENGTH} characters on one line."
+    ),
 }
 
 
@@ -106,7 +109,7 @@ class ApplianceInputError(Exception):
 
 @callback
 def prepare_appliance_data(
-    hass: HomeAssistant, fields: Mapping[str, Any]
+    hass: HomeAssistant, runtime: BinderRuntime, fields: Mapping[str, Any]
 ) -> dict[str, Any]:
     """Turn panel fields into subentry data, or raise ApplianceInputError.
 
@@ -114,7 +117,7 @@ def prepare_appliance_data(
     values, normalise numbers, then cross-check the dates.
     """
     user_input = {key: fields.get(key) for key in _FIELD_NAMES}
-    data = clean_appliance_input(user_input)
+    data = clean_appliance_input(user_input, runtime.categories_in_use())
     if CONF_NAME not in data:
         raise ApplianceInputError(CONF_NAME, "name_required")
     data.setdefault(CONF_CATEGORY, "other")
@@ -133,7 +136,7 @@ async def async_create_appliance(
     hass: HomeAssistant, runtime: BinderRuntime, fields: Mapping[str, Any]
 ) -> str:
     """Add an appliance with its device and entities. Returns its appliance_id."""
-    data = prepare_appliance_data(hass, fields)
+    data = prepare_appliance_data(hass, runtime, fields)
     appliance_id: str = ulid_util.ulid_now()
     data[CONF_APPLIANCE_ID] = appliance_id
     subentry = ConfigSubentry(
@@ -158,7 +161,7 @@ async def async_update_appliance(
     subentry = runtime.subentry_for(appliance_id)
     if subentry is None:
         raise KeyError(appliance_id)
-    data = prepare_appliance_data(hass, fields)
+    data = prepare_appliance_data(hass, runtime, fields)
     data[CONF_APPLIANCE_ID] = appliance_id
     changed = hass.config_entries.async_update_subentry(
         runtime.entry, subentry, data=data, title=data[CONF_NAME]

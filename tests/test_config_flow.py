@@ -196,6 +196,53 @@ async def test_add_appliance_website_validation(
     assert result["data"][CONF_WEBSITE] == "https://example.com"
 
 
+async def test_add_appliance_typed_category(
+    hass: HomeAssistant, setup_entry: MockConfigEntry
+) -> None:
+    """The Settings form takes a typed category and shows it again on edit."""
+    result = await hass.config_entries.subentries.async_init(
+        (setup_entry.entry_id, SUBENTRY_TYPE_APPLIANCE),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_NAME: "Blower", CONF_CATEGORY: "Y" * 61}
+    )
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_CATEGORY: "invalid_category"}
+
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_NAME: "Blower", CONF_CATEGORY: "Snow Blower"}
+    )
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    # "Snow blower" is built in now, so the typed name maps to its key.
+    assert result["data"][CONF_CATEGORY] == "snow_blower"
+
+    result = await hass.config_entries.subentries.async_init(
+        (setup_entry.entry_id, SUBENTRY_TYPE_APPLIANCE),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_NAME: "Tub", CONF_CATEGORY: "Hot tub"}
+    )
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_CATEGORY] == "Hot tub"
+
+    subentry_id = next(
+        s.subentry_id for s in setup_entry.subentries.values() if s.title == "Tub"
+    )
+    result = await setup_entry.start_subentry_reconfigure_flow(hass, subentry_id)
+    assert result["type"] is FlowResultType.FORM
+    suggested = {
+        str(key): key.description.get("suggested_value")
+        for key in result["data_schema"].schema
+        if key.description
+    }
+    assert suggested[CONF_CATEGORY] == "Hot tub"
+
+
 async def test_add_appliance_entry_not_loaded(
     hass: HomeAssistant, config_entry: MockConfigEntry
 ) -> None:

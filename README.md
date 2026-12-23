@@ -45,7 +45,7 @@ Appliances can be added in two places with the same result: **Add appliance** on
 | Field | Notes |
 |---|---|
 | Name | Shown everywhere. Required. |
-| Category | Dishwasher, refrigerator, freezer, oven, range, microwave, washer, dryer, furnace, air conditioner, heat pump, water heater, water softener, garbage disposal, range hood, coffee maker, vacuum, lawn mower, garage door opener, tool, electronics, or other. Decides the icon and the suggested maintenance tasks. |
+| Category | Pick one from the list or type your own. The list has dishwasher, refrigerator, freezer, oven, range, microwave, washer, dryer, furnace, air conditioner, heat pump, water heater, water softener, garbage disposal, range hood, coffee maker, vacuum, lawn mower, snow blower, generator, pressure washer, garage door opener, tool, electronics and other; each comes with suggested maintenance tasks. A typed category is shown as typed, has no suggested tasks, and is offered again when you add the next appliance of that kind. |
 | Manufacturer, Model, Model number, Serial number | Shown on the device page. Model is the name as printed on the appliance; model number is the exact number from the rating plate, if different. |
 | Area | The device is placed in this area. Moving the device from its device page, like any other device, moves it in the binder too. |
 | Purchase date, Purchase price, Retailer | Price is a number in your own currency. |

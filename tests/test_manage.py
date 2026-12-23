@@ -164,6 +164,47 @@ async def test_website(
     assert setup_entry.runtime_data.appliance(appliance.appliance_id).website is None
 
 
+async def test_typed_categories(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """A category is picked from the list or typed; typed ones keep one spelling."""
+    ws = await hass_ws_client(hass)
+
+    async def create(category: str) -> str:
+        msg = await _call(
+            ws,
+            {
+                "type": "appliance_binder/appliances/create",
+                "name": "X",
+                "category": category,
+            },
+        )
+        assert msg["success"], msg
+        appliance = setup_entry.runtime_data.appliance(msg["result"]["appliance_id"])
+        assert appliance is not None
+        return appliance.category
+
+    # Built-in categories by key or by name, in any case.
+    assert await create("dishwasher") == "dishwasher"
+    assert await create("Dishwasher") == "dishwasher"
+    assert await create("DISHWASHER") == "dishwasher"
+    assert await create("Range or cooktop") == "range"
+    assert await create("air conditioner") == "air_conditioner"
+    assert await create("") == "other"
+    # Anything else is kept as typed, tidied, and the first spelling wins.
+    assert await create("  Hot   tub ") == "Hot tub"
+    assert await create("hot tub") == "Hot tub"
+    assert await create("yacht") == "yacht"
+
+    msg = await _call(ws, {"type": "appliance_binder/config"})
+    assert msg["result"]["categories_in_use"] == ["Hot tub", "yacht"]
+
+    msg = await _call(ws, {"type": "appliance_binder/appliances"})
+    assert [a["category"] for a in msg["result"]].count("Hot tub") == 2
+
+
 async def test_create_validation(
     hass: HomeAssistant,
     setup_entry: MockConfigEntry,
@@ -185,16 +226,22 @@ async def test_create_validation(
         assert msg["error"]["code"] == "invalid_input"
         assert msg["error"]["message"] == message
 
-    # Schema-level refusals: unknown category, text over the limit.
-    msg = await _call(
-        ws,
-        {
-            "type": "appliance_binder/appliances/create",
-            "name": "X",
-            "category": "yacht",
-        },
-    )
-    assert msg["error"]["code"] == "invalid_format"
+    # A category can be anything on one line, up to 60 characters.
+    for category in ("Y" * 61, "snow\nblower"):
+        msg = await _call(
+            ws,
+            {
+                "type": "appliance_binder/appliances/create",
+                "name": "X",
+                "category": category,
+            },
+        )
+        assert not msg["success"], category
+        assert msg["error"]["code"] == "invalid_input"
+        assert msg["error"]["message"] == (
+            "Enter a category of up to 60 characters on one line."
+        )
+    # Schema-level refusal: text over the limit.
     msg = await _call(
         ws, {"type": "appliance_binder/appliances/create", "name": "X" * 201}
     )

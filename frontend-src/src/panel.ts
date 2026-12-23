@@ -14,7 +14,7 @@ import {
 } from "./api";
 import "./appliance-form";
 import { formatBytes, formatDate, nextTaskLine, warrantyText } from "./format";
-import { CATEGORY_LABELS, DOCUMENT_TYPES } from "./labels";
+import { categoryLabel, DOCUMENT_TYPES } from "./labels";
 import "./maintenance";
 import "./pdf-viewer";
 import type { Appliance, BinderConfig, FileFields, HomeAssistant, MaintenanceTask, PanelInfo, Route, StorageUsage, StoredFile } from "./types";
@@ -971,7 +971,7 @@ export class ApplianceBinderPanel extends LitElement {
     const q = this._search.trim().toLowerCase();
     if (!q) return this._appliances;
     return this._appliances.filter((a) =>
-      [a.name, a.manufacturer, a.model, a.model_id, a.serial_number, a.area_name, a.category]
+      [a.name, a.manufacturer, a.model, a.model_id, a.serial_number, a.area_name, categoryLabel(a.category)]
         .filter(Boolean)
         .some((v) => (v as string).toLowerCase().includes(q)),
     );
@@ -1003,6 +1003,7 @@ export class ApplianceBinderPanel extends LitElement {
             .hass=${this.hass}
             .appliance=${this._editing}
             .areas=${this._config?.areas ?? []}
+            .categoriesInUse=${this._config?.categories_in_use ?? []}
             ?narrow=${this.narrow}
             @saved=${this._saved}
             @cancel=${() => { this._editing = undefined; }}
@@ -1295,7 +1296,7 @@ export class ApplianceBinderPanel extends LitElement {
         const line = listLine(a);
         return html`<button class="card" @click=${() => this._select(a.appliance_id)}>
           <div class="image">
-            ${url ? html`<img src=${url} alt="" loading="lazy" />` : (CATEGORY_LABELS[a.category] ?? "")}
+            ${url ? html`<img src=${url} alt="" loading="lazy" />` : categoryLabel(a.category)}
           </div>
           <div class="text">
             <span>${a.name}</span>

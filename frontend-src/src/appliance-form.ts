@@ -1,7 +1,7 @@
 import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { createAppliance, updateAppliance, uploadFile } from "./api";
-import { CATEGORY_LABELS } from "./labels";
+import { CATEGORY_LABELS, categoryLabel } from "./labels";
 import type { Appliance, ApplianceFields, Area, HomeAssistant } from "./types";
 
 type Field = keyof ApplianceFields;
@@ -10,9 +10,13 @@ const TEXT_MAX = 200;
 const NOTES_MAX = 5000;
 const WEBSITE_MAX = 2000;
 
+const CATEGORY_MAX = 60;
+
+// The form holds the category as the text shown in the field: the name of a
+// built-in one, or whatever was typed. The server maps a name to its key.
 const emptyFields = (): ApplianceFields => ({
   name: "",
-  category: "other",
+  category: CATEGORY_LABELS.other,
   manufacturer: "",
   model: "",
   model_id: "",
@@ -29,7 +33,7 @@ const emptyFields = (): ApplianceFields => ({
 
 const fieldsFrom = (a: Appliance): ApplianceFields => ({
   name: a.name,
-  category: a.category,
+  category: categoryLabel(a.category),
   manufacturer: a.manufacturer ?? "",
   model: a.model ?? "",
   model_id: a.model_id ?? "",
@@ -53,6 +57,7 @@ export class ApplianceForm extends LitElement {
   @property({ attribute: false }) hass!: HomeAssistant;
   @property({ attribute: false }) appliance: Appliance | null = null;
   @property({ attribute: false }) areas: Area[] = [];
+  @property({ attribute: false }) categoriesInUse: string[] = [];
 
   @state() private _fields: ApplianceFields = emptyFields();
   @state() private _error = "";
@@ -347,9 +352,19 @@ export class ApplianceForm extends LitElement {
         ${this._input("name", "Name", { wide: true })}
         <label>
           Category
-          <select name="category" .value=${this._fields.category} @change=${(e: Event) => this._set("category", (e.target as HTMLSelectElement).value)}>
-            ${Object.entries(CATEGORY_LABELS).map(([k, v]) => html`<option value=${k} ?selected=${k === this._fields.category}>${v}</option>`)}
-          </select>
+          <input
+            name="category"
+            list="category-options"
+            .value=${this._fields.category}
+            maxlength=${CATEGORY_MAX}
+            autocomplete="off"
+            @input=${(e: Event) => this._set("category", (e.target as HTMLInputElement).value)}
+          />
+          <datalist id="category-options">
+            ${Object.values(CATEGORY_LABELS).map((v) => html`<option value=${v}></option>`)}
+            ${this.categoriesInUse.map((v) => html`<option value=${v}></option>`)}
+          </datalist>
+          <span class="hint">Pick one or type your own.</span>
         </label>
         <label>
           Area

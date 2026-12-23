@@ -6,7 +6,7 @@ paths store the same subentry data for the same input.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 import re
 from typing import Any
 from urllib.parse import urlsplit
@@ -14,6 +14,10 @@ from urllib.parse import urlsplit
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CATEGORIES,
+    CATEGORY_LABELS,
+    CATEGORY_MAX_LENGTH,
+    CONF_CATEGORY,
     CONF_MANUAL_UPLOAD,
     CONF_MANUFACTURER,
     CONF_MODEL,
@@ -48,11 +52,49 @@ UPLOAD_FIELDS = (CONF_MANUAL_UPLOAD, CONF_PHOTO_UPLOAD)
 _HAS_SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+-]*:")
 
 
-def clean_appliance_input(user_input: Mapping[str, Any]) -> dict[str, Any]:
-    """Normalise form input into subentry data (without the upload fields)."""
+def clean_category(value: Any, in_use: Iterable[str] = ()) -> str:
+    """Turn what was typed or picked into the stored category.
+
+    A built-in category is stored by its key, whether its key or its English
+    name was given, in any case. Anything else is stored as typed, with
+    the spelling already used by another appliance when there is one, so
+    "snow blower" and "Snow blower" do not become two categories.
+    """
+    text = str(value).strip() if value is not None else ""
+    if not text:
+        return "other"
+    if _has_control_chars(text):
+        return text  # Left for validate_input to refuse.
+    text = " ".join(text.split())
+    folded = text.casefold()
+    if folded.replace(" ", "_") in CATEGORIES:
+        return folded.replace(" ", "_")
+    for key, label in CATEGORY_LABELS.items():
+        if folded == label.casefold():
+            return key
+    for existing in in_use:
+        if folded == existing.casefold():
+            return existing
+    return text
+
+
+def _has_control_chars(text: str) -> bool:
+    return any(ord(c) < 32 or ord(c) == 127 for c in text)
+
+
+def clean_appliance_input(
+    user_input: Mapping[str, Any], in_use: Iterable[str] = ()
+) -> dict[str, Any]:
+    """Normalise form input into subentry data (without the upload fields).
+
+    `in_use` lists the typed categories already stored, see clean_category.
+    """
     data: dict[str, Any] = {}
     for key, value in user_input.items():
         if key in UPLOAD_FIELDS:
+            continue
+        if key == CONF_CATEGORY:
+            data[key] = clean_category(value, in_use)
             continue
         if key in TEXT_FIELDS:
             text = str(value).strip() if value is not None else ""
@@ -88,8 +130,11 @@ def is_web_url(value: str) -> bool:
 
 
 def validate_input(data: Mapping[str, Any]) -> dict[str, str]:
-    """Check date order and the website address. Returns form errors."""
+    """Check the category, date order and the website address. Returns form errors."""
     errors: dict[str, str] = {}
+    category = str(data.get(CONF_CATEGORY, "other"))
+    if len(category) > CATEGORY_MAX_LENGTH or _has_control_chars(category):
+        errors[CONF_CATEGORY] = "invalid_category"
     purchase = dt_util.parse_date(str(data.get(CONF_PURCHASE_DATE, "")))
     end = dt_util.parse_date(str(data.get(CONF_WARRANTY_END, "")))
     if purchase and end and end < purchase:

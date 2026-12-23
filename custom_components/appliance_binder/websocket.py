@@ -84,6 +84,7 @@ def ws_config(
             "is_default_root": runtime.is_default_root,
             "storage": {**runtime.storage().as_dict(), "free_bytes": runtime.disk_free},
             "areas": areas,
+            "categories_in_use": runtime.categories_in_use(),
             "suggested_tasks": {
                 category: [{"name": n, "interval_days": d} for n, d in tasks]
                 for category, tasks in SUGGESTED_TASKS.items()

@@ -253,8 +253,8 @@ var v = class extends HTMLElement {
 };
 v.elementStyles = [], v.shadowRootOptions = { mode: "open" }, v[m("elementProperties")] = /* @__PURE__ */ new Map(), v[m("finalized")] = /* @__PURE__ */ new Map(), ie?.({ ReactiveElement: v }), (f.reactiveElementVersions ??= []).push("2.1.2");
 // node_modules/lit-html/lit-html.js
-var y = globalThis, b = (e) => e, x = y.trustedTypes, S = x ? x.createPolicy("lit-html", { createHTML: (e) => e }) : void 0, C = "$lit$", w = `lit$${Math.random().toFixed(9).slice(2)}$`, T = "?" + w, ae = `<${T}>`, E = document, D = () => E.createComment(""), O = (e) => e === null || typeof e != "object" && typeof e != "function", k = Array.isArray, oe = (e) => k(e) || typeof e?.[Symbol.iterator] == "function", A = "[ 	\n\f\r]", j = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, M = /-->/g, se = />/g, N = RegExp(`>|${A}(?:([^\\s"'>=/]+)(${A}*=${A}*(?:[^ 	
-\r"'\`<>=]|("|')|))|$)`, "g"), ce = /'/g, P = /"/g, F = /^(?:script|style|textarea|title)$/i, I = ((e) => (t, ...n) => ({
+var y = globalThis, b = (e) => e, x = y.trustedTypes, S = x ? x.createPolicy("lit-html", { createHTML: (e) => e }) : void 0, C = "$lit$", w = `lit$${Math.random().toFixed(9).slice(2)}$`, T = "?" + w, ae = `<${T}>`, E = document, D = () => E.createComment(""), O = (e) => e === null || typeof e != "object" && typeof e != "function", k = Array.isArray, oe = (e) => k(e) || typeof e?.[Symbol.iterator] == "function", A = "[ 	\n\f\r]", j = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, M = /-->/g, N = />/g, P = RegExp(`>|${A}(?:([^\\s"'>=/]+)(${A}*=${A}*(?:[^ 	
+\r"'\`<>=]|("|')|))|$)`, "g"), se = /'/g, ce = /"/g, F = /^(?:script|style|textarea|title)$/i, I = ((e) => (t, ...n) => ({
 	_$litType$: e,
 	strings: t,
 	values: n
@@ -267,8 +267,8 @@ var le = (e, t) => {
 	let n = e.length - 1, r = [], i, a = t === 2 ? "<svg>" : t === 3 ? "<math>" : "", o = j;
 	for (let t = 0; t < n; t++) {
 		let n = e[t], s, c, l = -1, u = 0;
-		for (; u < n.length && (o.lastIndex = u, (c = o.exec(n)) !== null);) u = o.lastIndex, o === j ? c[1] === "!--" ? o = M : c[1] === void 0 ? c[2] === void 0 ? c[3] !== void 0 && (o = N) : (F.test(c[2]) && (i = RegExp("</" + c[2], "g")), o = N) : o = se : o === N ? c[0] === ">" ? (o = i ?? j, l = -1) : c[1] === void 0 ? l = -2 : (l = o.lastIndex - c[2].length, s = c[1], o = c[3] === void 0 ? N : c[3] === "\"" ? P : ce) : o === P || o === ce ? o = N : o === M || o === se ? o = j : (o = N, i = void 0);
-		let d = o === N && e[t + 1].startsWith("/>") ? " " : "";
+		for (; u < n.length && (o.lastIndex = u, (c = o.exec(n)) !== null);) u = o.lastIndex, o === j ? c[1] === "!--" ? o = M : c[1] === void 0 ? c[2] === void 0 ? c[3] !== void 0 && (o = P) : (F.test(c[2]) && (i = RegExp("</" + c[2], "g")), o = P) : o = N : o === P ? c[0] === ">" ? (o = i ?? j, l = -1) : c[1] === void 0 ? l = -2 : (l = o.lastIndex - c[2].length, s = c[1], o = c[3] === void 0 ? P : c[3] === "\"" ? ce : se) : o === ce || o === se ? o = P : o === M || o === N ? o = j : (o = P, i = void 0);
+		let d = o === P && e[t + 1].startsWith("/>") ? " " : "";
 		a += o === j ? n + ae : l >= 0 ? (r.push(s), n.slice(0, l) + C + n.slice(l) + w + d) : n + w + (l === -2 ? t : d);
 	}
 	return [V(e, a + (e[n] || "<?>") + (t === 2 ? "</svg>" : t === 3 ? "</math>" : "")), r];
@@ -601,11 +601,14 @@ var ut = {
 	coffee_maker: "Coffee maker",
 	vacuum: "Vacuum",
 	lawn_mower: "Lawn mower",
+	snow_blower: "Snow blower",
+	generator: "Generator",
+	pressure_washer: "Pressure washer",
 	garage_door_opener: "Garage door opener",
 	tool: "Tool",
 	electronics: "Electronics",
 	other: "Other"
-};
+}, dt = (e) => ut[e] ?? e;
 // \0@oxc-project+runtime@0.163.0/helpers/esm/decorate.js
 function Z(e, t, n, r) {
 	var i = arguments.length, a = i < 3 ? t : r === null ? r = Object.getOwnPropertyDescriptor(t, n) : r, o;
@@ -614,7 +617,7 @@ function Z(e, t, n, r) {
 	return i > 3 && a && Object.defineProperty(t, n, a), a;
 }
 // src/card.ts
-var dt = "/appliance-binder", en = 3e5, tn = 6e4, nn = (e) => e.warranty_days_left === null ? "" : e.warranty_days_left < 0 ? "Warranty ended" : e.warranty_days_left === 0 ? "Warranty ends today" : `Warranty ends in ${e.warranty_days_left} days`, rn = (e) => {
+var en = "/appliance-binder", tn = 3e5, nn = 6e4, rn = (e) => e.warranty_days_left === null ? "" : e.warranty_days_left < 0 ? "Warranty ended" : e.warranty_days_left === 0 ? "Warranty ends today" : `Warranty ends in ${e.warranty_days_left} days`, an = (e) => {
 	let t = e.files.filter((e) => e.kind === "document").length, n = e.files.length - t, r = [];
 	return t && r.push(t === 1 ? "1 document" : `${t} documents`), n && r.push(n === 1 ? "1 photo" : `${n} photos`), `${r.join(", ")} · ${ct(e.storage.bytes)}`;
 }, Q = class extends q {
@@ -695,7 +698,7 @@ var dt = "/appliance-binder", en = 3e5, tn = 6e4, nn = (e) => e.warranty_days_le
 		};
 	}
 	connectedCallback() {
-		super.connectedCallback(), this._timer = window.setInterval(() => void this._refreshPhoto(), en);
+		super.connectedCallback(), this._timer = window.setInterval(() => void this._refreshPhoto(), tn);
 	}
 	disconnectedCallback() {
 		super.disconnectedCallback(), window.clearInterval(this._timer), this._unsubscribe?.then((e) => e()), this._unsubscribe = void 0, this._started = !1;
@@ -726,7 +729,7 @@ var dt = "/appliance-binder", en = 3e5, tn = 6e4, nn = (e) => e.warranty_days_le
 			return;
 		}
 		let n = t.reduce((e, t) => t.uploaded_at > e.uploaded_at ? t : e), r = Date.now();
-		if (this._photo?.fileId === n.file_id && this._photo.expires > r + tn) return;
+		if (this._photo?.fileId === n.file_id && this._photo.expires > r + nn) return;
 		let { url: i, expires_in: a } = await ot(this.hass, n.file_id);
 		this._photo = {
 			fileId: n.file_id,
@@ -736,7 +739,7 @@ var dt = "/appliance-binder", en = 3e5, tn = 6e4, nn = (e) => e.warranty_days_le
 	}
 	_open() {
 		let e = this._appliance;
-		history.pushState(null, "", e ? `${dt}/${e.appliance_id}` : dt), window.dispatchEvent(new CustomEvent("location-changed"));
+		history.pushState(null, "", e ? `${en}/${e.appliance_id}` : en), window.dispatchEvent(new CustomEvent("location-changed"));
 	}
 	render() {
 		if (!this._config) return R;
@@ -746,7 +749,7 @@ var dt = "/appliance-binder", en = 3e5, tn = 6e4, nn = (e) => e.warranty_days_le
           ${this._loaded ? this._unavailable ? "Appliance Binder is not available." : this._config.appliance_id ? "Appliance not found." : "Choose an appliance." : ""}
         </div>
       </ha-card>`;
-		let t = [e.manufacturer, e.model].filter(Boolean).join(" ") || ut[e.category] || "", n = nn(e), r = e.warranty_days_left !== null && e.warranty_days_left >= 0 && e.warranty_days_left <= 30, i = lt(e);
+		let t = [e.manufacturer, e.model].filter(Boolean).join(" ") || dt(e.category), n = rn(e), r = e.warranty_days_left !== null && e.warranty_days_left >= 0 && e.warranty_days_left <= 30, i = lt(e);
 		return I`<ha-card @click=${this._open} role="link" tabindex="0" aria-label=${`Open ${e.name} in Appliance Binder`}
       @keydown=${(e) => {
 			(e.key === "Enter" || e.key === " ") && (e.preventDefault(), this._open());
@@ -758,7 +761,7 @@ var dt = "/appliance-binder", en = 3e5, tn = 6e4, nn = (e) => e.warranty_days_le
           ${t ? I`<div class="meta">${t}${e.area_name ? ` · ${e.area_name}` : ""}</div>` : R}
           ${i ? I`<div class="meta ${i.due ? "soon" : ""}">${i.text}</div>` : R}
           ${n ? I`<div class="meta ${r ? "soon" : ""}">${n}</div>` : R}
-          ${e.files.length ? I`<div class="meta">${rn(e)}</div>` : R}
+          ${e.files.length ? I`<div class="meta">${an(e)}</div>` : R}
         </div>
       </div>
     </ha-card>`;

@@ -58,11 +58,46 @@ CATEGORIES: Final = (
     "coffee_maker",
     "vacuum",
     "lawn_mower",
+    "snow_blower",
+    "generator",
+    "pressure_washer",
     "garage_door_opener",
     "tool",
     "electronics",
     "other",
 )
+# The English names, so a typed category can be matched to a built-in one.
+# strings.json and the panel's labels.ts carry the same list; a test keeps
+# the three in step.
+CATEGORY_LABELS: Final[dict[str, str]] = {
+    "dishwasher": "Dishwasher",
+    "refrigerator": "Refrigerator",
+    "freezer": "Freezer",
+    "oven": "Oven",
+    "range": "Range or cooktop",
+    "microwave": "Microwave",
+    "washer": "Washing machine",
+    "dryer": "Dryer",
+    "furnace": "Furnace",
+    "air_conditioner": "Air conditioner",
+    "heat_pump": "Heat pump",
+    "water_heater": "Water heater",
+    "water_softener": "Water softener",
+    "garbage_disposal": "Garbage disposal",
+    "range_hood": "Range hood",
+    "coffee_maker": "Coffee maker",
+    "vacuum": "Vacuum",
+    "lawn_mower": "Lawn mower",
+    "snow_blower": "Snow blower",
+    "generator": "Generator",
+    "pressure_washer": "Pressure washer",
+    "garage_door_opener": "Garage door opener",
+    "tool": "Tool",
+    "electronics": "Electronics",
+    "other": "Other",
+}
+# A category someone types themselves, when none of the built-in ones fits.
+CATEGORY_MAX_LENGTH: Final = 60
 
 DOCUMENT_TYPES: Final = ("manual", "receipt", "warranty", "service_record", "other")
 
@@ -135,6 +170,13 @@ SUGGESTED_TASKS: Final[dict[str, tuple[tuple[str, int], ...]]] = {
     "coffee_maker": (("Descale", 90),),
     "vacuum": (("Replace filter", 180), ("Clean brush roll", 30)),
     "lawn_mower": (("Change oil", 365), ("Sharpen blade", 365)),
+    "snow_blower": (
+        ("Change oil", 365),
+        ("Replace spark plug", 365),
+        ("Stabilise fuel before storage", 365),
+    ),
+    "generator": (("Run for 20 minutes", 30), ("Change oil", 365)),
+    "pressure_washer": (("Change pump oil", 365), ("Winterise", 365)),
     "garage_door_opener": (("Lubricate rails and hinges", 180),),
 }
 BLUEPRINT_NAME: Final = "maintenance_due.yaml"

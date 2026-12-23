@@ -18,11 +18,17 @@ export const CATEGORY_LABELS: Record<string, string> = {
   coffee_maker: "Coffee maker",
   vacuum: "Vacuum",
   lawn_mower: "Lawn mower",
+  snow_blower: "Snow blower",
+  generator: "Generator",
+  pressure_washer: "Pressure washer",
   garage_door_opener: "Garage door opener",
   tool: "Tool",
   electronics: "Electronics",
   other: "Other",
 };
+
+/** The name shown for a category: the label of a built-in one, or the text someone typed. */
+export const categoryLabel = (category: string): string => CATEGORY_LABELS[category] ?? category;
 
 export const DOCUMENT_TYPES: Record<string, string> = {
   manual: "Manual",

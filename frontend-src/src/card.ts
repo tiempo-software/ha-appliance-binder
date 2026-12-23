@@ -2,7 +2,7 @@ import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { fetchAppliances, signFile, subscribeUpdates } from "./api";
 import { formatBytes, nextTaskLine } from "./format";
-import { CATEGORY_LABELS } from "./labels";
+import { categoryLabel } from "./labels";
 import type { Appliance, HomeAssistant } from "./types";
 
 // Dashboard card: one appliance's summary; tapping it opens the panel.
@@ -198,7 +198,7 @@ export class ApplianceBinderCard extends LitElement {
         </div>
       </ha-card>`;
     }
-    const model = [a.manufacturer, a.model].filter(Boolean).join(" ") || CATEGORY_LABELS[a.category] || "";
+    const model = [a.manufacturer, a.model].filter(Boolean).join(" ") || categoryLabel(a.category);
     const warranty = warrantyLine(a);
     const soon = a.warranty_days_left !== null && a.warranty_days_left >= 0 && a.warranty_days_left <= 30;
     const maintenance = nextTaskLine(a);

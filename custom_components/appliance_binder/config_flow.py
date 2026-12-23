@@ -169,6 +169,7 @@ def appliance_schema() -> probatio.Schema:
                     options=list(CATEGORIES),
                     translation_key="category",
                     mode=SelectSelectorMode.DROPDOWN,
+                    custom_value=True,
                 )
             ),
             probatio.Optional(CONF_MANUFACTURER): TextSelector(),
@@ -256,7 +257,7 @@ class ApplianceSubentryFlow(ConfigSubentryFlow):
 
         errors: dict[str, str] = {}
         if user_input is not None:
-            data = clean_appliance_input(user_input)
+            data = clean_appliance_input(user_input, runtime.categories_in_use())
             errors = validate_input(data)
             if not errors:
                 await self._async_handle_uploads(
@@ -285,7 +286,7 @@ class ApplianceSubentryFlow(ConfigSubentryFlow):
 
         errors: dict[str, str] = {}
         if user_input is not None:
-            data = clean_appliance_input(user_input)
+            data = clean_appliance_input(user_input, runtime.categories_in_use())
             errors = validate_input(data)
             if not errors:
                 await self._async_handle_uploads(

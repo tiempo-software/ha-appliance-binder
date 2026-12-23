@@ -359,7 +359,7 @@ Not yet verified:
 - The HACS action, which only runs on a public repository.
 - How the Marketplace renders the README with the exclude markers; only the markers' documented behaviour was followed.
 
-See Non-goals for the storage overview idea.
+See Non-goals for the storage overview idea. Categories people type themselves were planned and built separately, see [custom-categories.md](custom-categories.md) (2026-12-23).
 
 ## Sources
 

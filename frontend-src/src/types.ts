@@ -110,6 +110,8 @@ export interface BinderConfig {
   is_default_root: boolean;
   storage: StorageUsage;
   areas: Area[];
+  /** Categories people typed themselves, for the form's suggestions. */
+  categories_in_use: string[];
   suggested_tasks: Record<string, SuggestedTask[]>;
 }
 
