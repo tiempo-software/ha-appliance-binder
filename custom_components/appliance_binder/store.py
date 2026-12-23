@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+import logging
 from typing import Any, TypedDict
 
 from homeassistant.core import HomeAssistant
@@ -9,6 +11,8 @@ from homeassistant.helpers.storage import Store
 
 from .const import STORE_KEY, STORE_VERSION
 from .models import MaintenanceTask, StoredFile
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class _StoreData(TypedDict, total=False):
@@ -35,6 +39,13 @@ class _IndexStore(Store[_StoreData]):
         return old_data
 
 
+def _record_id(raw: Any, key: str) -> str:
+    """Name a bad record by its id when it has one, for the log."""
+    if isinstance(raw, Mapping) and isinstance(raw.get(key), str):
+        return str(raw[key])
+    return repr(raw)[:80]
+
+
 class FileStore:
     """Index of files and tasks, saved under .storage so it is in every backup."""
 
@@ -47,17 +58,37 @@ class FileStore:
         self._tasks: dict[str, MaintenanceTask] = {}
 
     async def async_load(self) -> None:
-        """Load the index from disk."""
+        """Load the index from disk.
+
+        A record this version cannot read is skipped with a warning rather
+        than taking the whole binder down. Its file, if any, stays on disk
+        and is reported by name so it can be recovered by hand.
+        """
         data = await self._store.async_load()
         self._files = {}
         self._tasks = {}
-        if data:
-            for raw in data.get("files", []):
+        if not data:
+            return
+        for raw in data.get("files", []):
+            try:
                 stored = StoredFile.from_dict(raw)
-                self._files[stored.file_id] = stored
-            for raw in data.get("tasks", []):
+            except TypeError, ValueError, AttributeError:
+                _LOGGER.warning(
+                    "Skipping an unreadable file record in the index: %s",
+                    _record_id(raw, "file_id"),
+                )
+                continue
+            self._files[stored.file_id] = stored
+        for raw in data.get("tasks", []):
+            try:
                 task = MaintenanceTask.from_dict(raw)
-                self._tasks[task.task_id] = task
+            except TypeError, ValueError, AttributeError:
+                _LOGGER.warning(
+                    "Skipping an unreadable task record in the index: %s",
+                    _record_id(raw, "task_id"),
+                )
+                continue
+            self._tasks[task.task_id] = task
 
     async def async_save(self) -> None:
         """Write the index to disk."""

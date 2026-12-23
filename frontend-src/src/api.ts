@@ -1,3 +1,4 @@
+import { uploadErrorText } from "./messages";
 import type { Appliance, AppliancePayload, BinderConfig, FileFields, HomeAssistant, MaintenanceTask, StoredFile, TaskFields } from "./types";
 
 export const fetchConfig = (hass: HomeAssistant) =>
@@ -80,23 +81,6 @@ export async function uploadFile(
     }
     console.error("Appliance Binder: upload failed", response.status, message);
     throw new Error(message);
-  }
-}
-
-/** What to tell the user when the server gave no message of its own. */
-export function uploadErrorText(status: number): string {
-  switch (status) {
-    case 401:
-    case 403:
-      return "You are not allowed to upload files.";
-    case 413:
-      return "The file is too large.";
-    case 415:
-      return "This type of file is not supported.";
-    case 503:
-      return "Appliance Binder is not running. Try again in a moment.";
-    default:
-      return "The upload failed. Try again.";
   }
 }
 

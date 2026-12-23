@@ -24,6 +24,8 @@ TO_REDACT = {
     OPT_STORAGE_DIR,
     "original_name",
     "storage_root",
+    # A task's history entries: what was done is personal detail too.
+    "note",
 }
 
 

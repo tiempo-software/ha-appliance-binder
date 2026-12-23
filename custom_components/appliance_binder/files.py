@@ -1,14 +1,13 @@
 """File storage: location, validation, image processing, archives.
 
 Everything in this module that touches the disk is synchronous and must be run
-in the executor. The async wrappers at the bottom do that.
+in the executor.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 import hashlib
-import io
 import json
 import logging
 import os
@@ -16,7 +15,7 @@ from pathlib import Path
 import re
 import shutil
 import time
-from typing import Any
+from typing import IO, Any
 import unicodedata
 import uuid
 import zipfile
@@ -31,6 +30,7 @@ from .const import (
     IMAGE_MAX_PIXELS,
     MAX_IMAGE_BYTES,
     MAX_PDF_BYTES,
+    OPT_STORAGE_DIR,
     STORAGE_SUBDIR,
     TEMP_MAX_AGE,
 )
@@ -52,7 +52,7 @@ MAX_BYTES_BY_KIND = {"document": MAX_PDF_BYTES, "photo": MAX_IMAGE_BYTES}
 
 
 class UnsupportedFileTypeError(HomeAssistantError):
-    """The upload is not a PDF, JPEG, PNG, WebP or HEIC."""
+    """The upload is not a PDF, JPEG, PNG or WebP."""
 
     translation_domain = DOMAIN
     translation_key = "unsupported_file_type"
@@ -114,8 +114,6 @@ def validate_storage_dir(hass: HomeAssistant, value: str) -> Path:
 
 def resolve_root(hass: HomeAssistant, options: dict[str, Any] | Any) -> Path:
     """Return the storage root for the given options (no disk access)."""
-    from .const import OPT_STORAGE_DIR  # noqa: PLC0415
-
     custom = options.get(OPT_STORAGE_DIR)
     if custom:
         return Path(custom)
@@ -221,9 +219,7 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _process_image(
-    src: Path, dst: Path, content_type: str
-) -> tuple[str, str, int, int]:
+def _process_image(src: Path, dst: Path) -> tuple[str, str, int, int]:
     """Re-encode an image: apply EXIF orientation, drop metadata, downscale.
 
     Returns (content type, extension, width, height). Blocking. The declared
@@ -291,9 +287,7 @@ def ingest_file(
     staged = tmp_dir / f"{file_id}.staged"
     try:
         if kind == "photo":
-            content_type, extension, width, height = _process_image(
-                src, staged, content_type
-            )
+            content_type, extension, width, height = _process_image(src, staged)
         else:
             shutil.copyfile(src, staged)
         final = target_dir / f"{file_id}.{extension}"
@@ -487,19 +481,6 @@ def temp_archive_path(root: Path) -> Path:
     return tmp_dir / f"archive-{uuid.uuid4().hex}.zip"
 
 
-# Async wrappers.
-
-
-async def async_run(hass: HomeAssistant, func: Callable[..., Any], *args: Any) -> Any:
-    """Run a blocking file function in the executor."""
-    return await hass.async_add_executor_job(func, *args)
-
-
-def write_bytes(path: Path, data: bytes) -> None:
-    """Write bytes to a path. Blocking. Used by tests and the image pipeline."""
-    path.write_bytes(data)
-
-
-def bytes_io(data: bytes) -> io.BytesIO:
-    """Wrap bytes for Pillow. Kept here so callers do not import io."""
-    return io.BytesIO(data)
+def open_for_write(path: Path) -> IO[bytes]:
+    """Open a file for writing bytes. Blocking."""
+    return path.open("wb")

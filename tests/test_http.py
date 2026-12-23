@@ -161,22 +161,130 @@ async def test_upload_rejects_html_as_pdf_and_svg(
     assert list((setup_entry.runtime_data.root / fs.TMP_DIRNAME).iterdir()) == []
 
 
+def _record_writes(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Make the upload view report every chunk it writes to disk."""
+    sizes: list[int] = []
+    real_open = fs.open_for_write
+
+    def _open(path):
+        handle = real_open(path)
+        real_write = handle.write
+
+        def _write(data: bytes) -> int:
+            sizes.append(len(data))
+            return real_write(data)
+
+        handle.write = _write  # type: ignore[method-assign]
+        return handle
+
+    monkeypatch.setattr(fs, "open_for_write", _open)
+    return sizes
+
+
 async def test_upload_too_large_is_stopped_while_streaming(
     hass: HomeAssistant,
     setup_entry: MockConfigEntry,
     hass_client: ClientSessionGenerator,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """The limit cuts the upload off mid-stream, not after the whole body."""
     from custom_components.appliance_binder import http as http_module  # noqa: PLC0415
 
-    monkeypatch.setattr(
-        http_module.fs, "MAX_BYTES_BY_KIND", {"document": 100, "photo": 100}
-    )
+    chunk = 1024
+    monkeypatch.setattr(http_module, "_STREAM_CHUNK", chunk)
+    monkeypatch.setattr(fs, "MAX_BYTES_BY_KIND", {"document": 3 * chunk, "photo": 100})
+    writes = _record_writes(monkeypatch)
     client = await hass_client()
+    body = MINIMAL_PDF + b"0" * (20 * chunk)
     response = await client.post(
-        API_UPLOAD_PATH, data=_form(DISHWASHER_ID, "big.pdf", MINIMAL_PDF + b"0" * 500)
+        API_UPLOAD_PATH, data=_form(DISHWASHER_ID, "big.pdf", body)
     )
     assert response.status == HTTPStatus.REQUEST_ENTITY_TOO_LARGE
+    # Three chunks fit under the limit; the fourth is refused before it is written.
+    assert sum(writes) <= 3 * chunk
+    assert len(writes) <= 3
+    assert list((setup_entry.runtime_data.root / fs.TMP_DIRNAME).iterdir()) == []
+
+
+async def test_upload_sniffs_across_a_short_first_chunk(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    hass_client: ClientSessionGenerator,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A first chunk shorter than the sniff window does not make a false 415."""
+    from aiohttp import BodyPartReader  # noqa: PLC0415
+
+    # aiohttp may return less than asked for; make the file part come three
+    # bytes at a time.
+    real_read_chunk = BodyPartReader.read_chunk
+    leftover = b""
+
+    async def _tiny(self, size: int = 8192) -> bytes:
+        nonlocal leftover
+        if self.name != "file":
+            return await real_read_chunk(self, size)
+        if not leftover:
+            leftover = await real_read_chunk(self, size)
+        chunk, leftover = leftover[:3], leftover[3:]
+        return chunk
+
+    monkeypatch.setattr(BodyPartReader, "read_chunk", _tiny)
+    writes = _record_writes(monkeypatch)
+    client = await hass_client()
+    response = await client.post(
+        API_UPLOAD_PATH, data=_form(DISHWASHER_ID, "Manual.pdf", MINIMAL_PDF)
+    )
+    assert response.status == HTTPStatus.CREATED, await response.text()
+    assert sum(writes) == len(MINIMAL_PDF)
+    # And a file that is not a PDF is still refused without a byte written.
+    writes.clear()
+    response = await client.post(
+        API_UPLOAD_PATH, data=_form(DISHWASHER_ID, "x.pdf", b"<html>not a pdf</html>")
+    )
+    assert response.status == HTTPStatus.UNSUPPORTED_MEDIA_TYPE
+    assert writes == []
+
+
+async def test_upload_storage_error_is_a_plain_400(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    hass_client: ClientSessionGenerator,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from homeassistant.exceptions import HomeAssistantError  # noqa: PLC0415
+
+    def _fail(*_args, **_kwargs):
+        raise HomeAssistantError("disk is read-only")
+
+    monkeypatch.setattr(fs, "ingest_file", _fail)
+    client = await hass_client()
+    response = await client.post(
+        API_UPLOAD_PATH, data=_form(DISHWASHER_ID, "Manual.pdf", MINIMAL_PDF)
+    )
+    assert response.status == HTTPStatus.BAD_REQUEST
+    assert (await response.json())["message"] == "disk is read-only"
+    assert list((setup_entry.runtime_data.root / fs.TMP_DIRNAME).iterdir()) == []
+
+
+async def test_upload_interrupted_by_the_client_is_cleaned_up(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    hass_client: ClientSessionGenerator,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from aiohttp import BodyPartReader, ClientPayloadError  # noqa: PLC0415
+
+    async def _drop(self, size: int = 0) -> bytes:
+        raise ClientPayloadError("connection reset")
+
+    monkeypatch.setattr(BodyPartReader, "read_chunk", _drop)
+    client = await hass_client()
+    response = await client.post(
+        API_UPLOAD_PATH, data=_form(DISHWASHER_ID, "Manual.pdf", MINIMAL_PDF)
+    )
+    assert response.status == HTTPStatus.BAD_REQUEST
+    assert (await response.json())["message"] == "Upload was interrupted"
     assert list((setup_entry.runtime_data.root / fs.TMP_DIRNAME).iterdir()) == []
 
 

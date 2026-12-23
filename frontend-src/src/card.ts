@@ -32,8 +32,7 @@ const countLine = (a: Appliance): string => {
   const parts = [];
   if (docs) parts.push(docs === 1 ? "1 document" : `${docs} documents`);
   if (photos) parts.push(photos === 1 ? "1 photo" : `${photos} photos`);
-  const bytes = a.files.reduce((sum, f) => sum + f.size, 0);
-  return `${parts.join(", ")} · ${formatBytes(bytes)}`;
+  return `${parts.join(", ")} · ${formatBytes(a.storage.bytes)}`;
 };
 
 export class ApplianceBinderCard extends LitElement {

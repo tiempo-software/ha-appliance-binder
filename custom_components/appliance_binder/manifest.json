@@ -1,9 +1,6 @@
 {
   "domain": "appliance_binder",
   "name": "Appliance Binder",
-  "after_dependencies": [
-    "media_source"
-  ],
   "categories": [
     "appliances_cleaning",
     "productivity_information.documents_photos"

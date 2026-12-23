@@ -13,12 +13,12 @@ from functools import partial
 from http import HTTPStatus
 import logging
 from pathlib import Path
-from typing import Any
 from urllib.parse import quote
 
 from aiohttp import BodyPartReader, ClientPayloadError, web
 from aiohttp.hdrs import CONTENT_DISPOSITION, CONTENT_TYPE
 from homeassistant.components.http import KEY_HASS, KEY_HASS_USER
+from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.http import HomeAssistantView
 from homeassistant.util import dt as dt_util
@@ -32,12 +32,14 @@ from .const import (
     DOCUMENT_TYPES,
     DOMAIN,
 )
+from .models import Appliance
 from .runtime import BinderRuntime, get_runtime
 
 _LOGGER = logging.getLogger(__name__)
 
 _STREAM_CHUNK = 1024 * 1024
 _UNSUPPORTED_MESSAGE = "Only PDF, JPEG, PNG and WebP files are accepted"
+NOT_RUNNING_MESSAGE = "Appliance Binder is not running. Check its storage folder."
 # Archives are built one at a time per process: each one can be large.
 _ARCHIVE_SLOTS = asyncio.Semaphore(1)
 
@@ -67,7 +69,7 @@ def _disposition(kind: str, filename: str) -> str:
 def _runtime_or_503(request: web.Request) -> BinderRuntime:
     runtime = get_runtime(request.app[KEY_HASS])
     if runtime is None:
-        raise web.HTTPServiceUnavailable(text="Appliance Binder is not loaded")
+        raise web.HTTPServiceUnavailable(text=NOT_RUNNING_MESSAGE)
     return runtime
 
 
@@ -157,9 +159,9 @@ class UploadView(HomeAssistantView):
 
     async def _store(
         self,
-        hass: Any,
+        hass: HomeAssistant,
         runtime: BinderRuntime,
-        appliance: Any,
+        appliance: Appliance,
         temp_path: Path,
         *,
         original_name: str,
@@ -189,7 +191,7 @@ class UploadView(HomeAssistantView):
         return self.json(stored.as_dict(), HTTPStatus.CREATED)
 
     async def _read_multipart(
-        self, hass: Any, request: web.Request, runtime: BinderRuntime
+        self, hass: HomeAssistant, request: web.Request, runtime: BinderRuntime
     ) -> tuple[dict[str, str], Path | None, str]:
         """Read the form fields and stream the file part to a temp path.
 
@@ -224,34 +226,62 @@ class UploadView(HomeAssistantView):
         return fields, temp_path, original_name
 
     @staticmethod
-    async def _discard(hass: Any, path: Path | None) -> None:
+    async def _discard(hass: HomeAssistant, path: Path | None) -> None:
         if path is not None:
             await hass.async_add_executor_job(path.unlink, True)
 
     @staticmethod
-    async def _stream_to_disk(hass: Any, part: BodyPartReader, path: Path) -> None:
+    async def _stream_to_disk(
+        hass: HomeAssistant, part: BodyPartReader, path: Path
+    ) -> None:
         """Write the part to disk, enforcing the size limit for its type as we go.
 
-        The type is sniffed from the first chunk, so an unsupported file is
-        refused before it is written and an image is cut off at the image
-        limit rather than the larger PDF limit.
+        The type is sniffed from the first bytes, so an unsupported file is
+        refused before anything is written and an image is cut off at the
+        image limit rather than the larger PDF limit. aiohttp may hand over a
+        first chunk shorter than the sniff window, so chunks are held back
+        until the window is full or the part ends.
         """
+        header = b""
+        held: list[bytes] = []
         limit: int | None = None
         written = 0
-        handle = await hass.async_add_executor_job(path.open, "wb")
+        handle = await hass.async_add_executor_job(fs.open_for_write, path)
+
+        async def _write(limit: int, chunk: bytes) -> None:
+            nonlocal written
+            written += len(chunk)
+            if written > limit:
+                raise fs.UploadTooLargeError("upload exceeds the size limit")
+            await hass.async_add_executor_job(handle.write, chunk)
+
         try:
             while chunk := await part.read_chunk(_STREAM_CHUNK):
-                if limit is None:
-                    sniffed = fs.sniff(chunk[: fs.SNIFF_BYTES])
-                    if sniffed is None:
-                        raise fs.UnsupportedFileTypeError("file type not recognised")
-                    limit = fs.MAX_BYTES_BY_KIND[sniffed[2]]
-                written += len(chunk)
-                if written > limit:
-                    raise fs.UploadTooLargeError("upload exceeds the size limit")
-                await hass.async_add_executor_job(handle.write, chunk)
+                if limit is not None:
+                    await _write(limit, chunk)
+                    continue
+                header += chunk
+                held.append(chunk)
+                if len(header) < fs.SNIFF_BYTES:
+                    continue
+                limit = _limit_for(header)
+                for pending in held:
+                    await _write(limit, pending)
+                held = []
+            if limit is None:
+                limit = _limit_for(header)
+                for pending in held:
+                    await _write(limit, pending)
         finally:
             await hass.async_add_executor_job(handle.close)
+
+
+def _limit_for(header: bytes) -> int:
+    """Return the size limit for the file type the first bytes announce."""
+    sniffed = fs.sniff(header[: fs.SNIFF_BYTES])
+    if sniffed is None:
+        raise fs.UnsupportedFileTypeError("file type not recognised")
+    return fs.MAX_BYTES_BY_KIND[sniffed[2]]
 
 
 class ArchiveView(HomeAssistantView):
@@ -308,7 +338,7 @@ class ExportView(HomeAssistantView):
 
 
 async def _build_and_stream(
-    hass: Any,
+    hass: HomeAssistant,
     request: web.Request,
     runtime: BinderRuntime,
     build: Callable[[Path], None],

@@ -2,29 +2,19 @@ import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import * as pdfjs from "pdfjs-dist";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist";
+import { pdfErrorText } from "./messages";
 
 let workerConfigured = false;
 
 /** Renders a PDF with page navigation, zoom and text search. */
-/** A sentence for the user; the PDF.js detail goes to the console. */
-export function pdfErrorText(err: unknown): string {
-  const { name, status, missing } = (err ?? {}) as { name?: string; status?: number; missing?: boolean };
-  if (name === "PasswordException") return "This PDF is protected with a password.";
-  if (name === "InvalidPDFException" || name === "FormatError") return "This file is not a readable PDF.";
-  if (name === "ResponseException") {
-    if (missing || status === 404) return "This file is no longer in the binder.";
-    if (status === 401 || status === 403) return "The link to this PDF has expired. Open it again.";
-    if (status === 503) return "Appliance Binder is not running. Try again in a moment.";
-    return "This PDF could not be loaded. Check the connection and try again.";
-  }
-  return "This PDF could not be opened.";
-}
-
 export class AbPdfViewer extends LitElement {
   @property() src = "";
   @property() staticUrl = "";
   @property() fileName = "";
   @property() downloadUrl = "";
+  // A fresh signed URL for "Open in new tab". The document itself keeps the
+  // URL it was loaded from, so re-signing never reloads it.
+  @property() linkUrl = "";
 
   @state() private _doc: PDFDocumentProxy | null = null;
   @state() private _page = 1;
@@ -358,7 +348,7 @@ export class AbPdfViewer extends LitElement {
               : nothing}
         </span>
         <span class="group">
-          <a class="button" href=${this.src} target="_blank" rel="noopener">Open in new tab</a>
+          <a class="button" href=${this.linkUrl || this.src} target="_blank" rel="noopener">Open in new tab</a>
           ${this.downloadUrl
             ? html`<a class="button" href=${this.downloadUrl} download=${this.fileName}>Download</a>`
             : nothing}

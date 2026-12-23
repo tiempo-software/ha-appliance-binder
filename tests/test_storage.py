@@ -154,3 +154,41 @@ async def test_config_reports_storage(
     assert storage["documents"] == 1
     assert storage["photos"] == 0
     assert isinstance(storage["free_bytes"], int)
+
+
+async def test_unreadable_index_records_are_skipped(
+    hass: HomeAssistant, config_entry: MockConfigEntry, caplog: pytest.LogCaptureFixture
+) -> None:
+    """One bad record must not take the whole binder down."""
+    from homeassistant.helpers.storage import Store  # noqa: PLC0415
+
+    from custom_components.appliance_binder.const import (  # noqa: PLC0415
+        STORE_KEY,
+        STORE_VERSION,
+    )
+
+    good = {
+        "file_id": "f-good",
+        "appliance_id": DISHWASHER_ID,
+        "kind": "document",
+        "document_type": "manual",
+        "original_name": "Manual.pdf",
+        "content_type": "application/pdf",
+        "extension": "pdf",
+        "size": 10,
+        "sha256": "0" * 64,
+        "uploaded_at": "2026-01-01T00:00:00+00:00",
+    }
+    await Store(hass, STORE_VERSION, f"{STORE_KEY}.{config_entry.entry_id}").async_save(
+        {
+            "files": [good, {"file_id": "f-bad"}, "junk"],
+            "tasks": [{"task_id": "t-bad", "appliance_id": DISHWASHER_ID}],
+        }
+    )
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    store = config_entry.runtime_data.store
+    assert set(store.files) == {"f-good"}
+    assert store.tasks == {}
+    assert "Skipping an unreadable file record in the index: f-bad" in caplog.text
+    assert "Skipping an unreadable task record in the index: t-bad" in caplog.text

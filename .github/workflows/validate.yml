@@ -38,6 +38,25 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run mypy
 
+  frontend:
+    name: frontend build and tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend-src
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend-src/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      # The built bundles are committed; a stale commit would fail here.
+      - run: git diff --exit-code -- ../custom_components/appliance_binder/frontend
+
   tests:
     name: pytest
     runs-on: ubuntu-latest

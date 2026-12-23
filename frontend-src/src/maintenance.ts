@@ -1,10 +1,8 @@
 import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { addTask, logTask, removeTask, updateTask } from "./api";
+import { formatDate, todayIn } from "./format";
 import type { Appliance, HomeAssistant, MaintenanceTask, SuggestedTask } from "./types";
-
-const formatDate = (iso: string | null, language: string) =>
-  iso ? new Date(`${iso}T00:00:00`).toLocaleDateString(language, { year: "numeric", month: "short", day: "numeric" }) : "";
 
 export function dueText(task: MaintenanceTask): string {
   if (task.days_until_due === null) return "Not logged yet";
@@ -21,8 +19,6 @@ interface Draft {
   last_done: string;
   notes: string;
 }
-
-const today = () => new Date().toLocaleDateString("sv-SE"); // YYYY-MM-DD, local
 
 /** The Maintenance section of an appliance page. Fires `changed` after any edit. */
 export class MaintenanceSection extends LitElement {
@@ -192,7 +188,7 @@ export class MaintenanceSection extends LitElement {
 
   private _startAdd(name = "", interval = ""): void {
     this._error = "";
-    this._draft = { taskId: null, name, interval_days: interval, last_done: today(), notes: "" };
+    this._draft = { taskId: null, name, interval_days: interval, last_done: todayIn(this.hass.config?.time_zone), notes: "" };
   }
 
   private _startEdit(task: MaintenanceTask): void {

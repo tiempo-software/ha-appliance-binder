@@ -103,7 +103,7 @@
         "upload_missing": "The upload expired. Choose the file again."
       },
       "abort": {
-        "entry_not_loaded": "Appliance Binder is not loaded. Check its storage folder, then try again."
+        "entry_not_loaded": "Appliance Binder is not running. Check its storage folder, then try again."
       }
     }
   },
@@ -188,6 +188,12 @@
       }
     }
   },
+  "issues": {
+    "storage_unavailable": {
+      "title": "Appliance Binder cannot reach its storage folder",
+      "description": "The storage folder {path} is missing or cannot be read, so Appliance Binder is not running. If the folder is on a network share, check that the share is mounted. Otherwise check the Storage folder option under Configure. The binder retries on its own; this message goes away when the folder is back."
+    }
+  },
   "exceptions": {
     "unsupported_file_type": {
       "message": "Only PDF, JPEG, PNG and WebP files are accepted."
@@ -205,7 +211,7 @@
       "message": "The storage folder {path} cannot be reached. If it is on a network share, check that the share is mounted."
     },
     "not_loaded": {
-      "message": "Appliance Binder is not loaded."
+      "message": "Appliance Binder is not running. Check its storage folder."
     },
     "unknown_device": {
       "message": "That device is not an appliance in the binder."

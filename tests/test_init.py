@@ -17,6 +17,7 @@ from homeassistant.helpers import (
     area_registry as ar,
     device_registry as dr,
     entity_registry as er,
+    issue_registry as ir,
 )
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
@@ -128,6 +129,36 @@ async def test_warranty_states(
     assert hass.states.get("sensor.dishwasher_warranty_days_left").state == "-8"
     assert hass.states.get("binary_sensor.dishwasher_under_warranty").state == STATE_OFF
     assert hass.states.get(soon).state == "0"
+
+
+async def test_dates_follow_the_local_day_not_utc(
+    hass: HomeAssistant, config_entry: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    """At 23:30 Pacific on the warranty's last day it is still under warranty."""
+    # 2026-03-13 06:30 UTC is 2026-03-12 23:30 in the test zone (US/Pacific,
+    # on daylight time since 8 March).
+    freezer.move_to("2026-03-13 06:30:00+00:00")
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.dishwasher_warranty_days_left").state == "0"
+    assert hass.states.get("binary_sensor.dishwasher_under_warranty").state == STATE_ON
+
+    runtime = config_entry.runtime_data
+    task = await runtime.async_add_task(
+        hass, FURNACE_ID, "Replace filter", 90, last_done=date(2025, 12, 12)
+    )
+    await hass.async_block_till_done()
+    # Due 2026-03-12, the local day: due today, not overdue by one.
+    assert task.days_until_due() == 0
+    assert hass.states.get("sensor.appliance_binder_maintenance_due").state == "1"
+
+    # The local midnight tick (07:00 UTC) moves both on by a day.
+    freezer.move_to("2026-03-13 07:00:02+00:00")
+    async_fire_time_changed(hass, dt_util.utcnow())
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.dishwasher_warranty_days_left").state == "-1"
+    assert hass.states.get("binary_sensor.dishwasher_under_warranty").state == STATE_OFF
+    assert task.days_until_due() == -1
 
 
 async def test_warranty_calendar(
@@ -282,6 +313,17 @@ async def test_custom_root_missing_retries(
     await hass.async_block_till_done()
     assert config_entry.state is ConfigEntryState.SETUP_RETRY
     assert not (media / "not_mounted").exists()
+
+    # A repair issue names the folder, and goes once the folder is back.
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, "storage_unavailable")
+    assert issue is not None
+    assert issue.severity is ir.IssueSeverity.ERROR
+    assert issue.translation_placeholders == {"path": str(media / "not_mounted")}
+    (media / "not_mounted").mkdir(parents=True)
+    await hass.config_entries.async_reload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "storage_unavailable") is None
 
 
 async def test_remove_subentry_deletes_files_and_device(

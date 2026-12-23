@@ -616,9 +616,7 @@ function Z(e, t, n, r) {
 // src/card.ts
 var dt = "/appliance-binder", en = 3e5, tn = 6e4, nn = (e) => e.warranty_days_left === null ? "" : e.warranty_days_left < 0 ? "Warranty ended" : e.warranty_days_left === 0 ? "Warranty ends today" : `Warranty ends in ${e.warranty_days_left} days`, rn = (e) => {
 	let t = e.files.filter((e) => e.kind === "document").length, n = e.files.length - t, r = [];
-	t && r.push(t === 1 ? "1 document" : `${t} documents`), n && r.push(n === 1 ? "1 photo" : `${n} photos`);
-	let i = e.files.reduce((e, t) => e + t.size, 0);
-	return `${r.join(", ")} · ${ct(i)}`;
+	return t && r.push(t === 1 ? "1 document" : `${t} documents`), n && r.push(n === 1 ? "1 photo" : `${n} photos`), `${r.join(", ")} · ${ct(e.storage.bytes)}`;
 }, Q = class extends q {
 	constructor(...e) {
 		super(...e), this._config = null, this._appliance = null, this._loaded = !1, this._unavailable = !1, this._photo = null, this._timer = 0, this._started = !1;

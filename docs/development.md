@@ -11,6 +11,7 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy
 
 # Frontend: Lit + TypeScript + PDF.js, built with Vite into custom_components/appliance_binder/frontend/
 cd frontend-src && npm install && npm run build
+npm test   # Vitest: the pure functions (formatting, error text, task lines)
 
 # After editing strings.json
 uv run python scripts/sync_translations.py

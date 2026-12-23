@@ -11,7 +11,7 @@ from homeassistant.components.persistent_notification import (
 from homeassistant.const import ATTR_ENTITY_ID, STATE_UNKNOWN
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant.common import (
@@ -128,7 +128,9 @@ async def test_task_lifecycle_through_entities(
     note = next(iter(notes.values()))
     assert note["title"] == "Maintenance due"
     assert "Replace filter on Furnace is due today" in note["message"]
-    assert f"(/appliance-binder/{FURNACE_ID})" in note["message"]
+    assert (
+        f"[Open in Appliance Binder](/appliance-binder/{FURNACE_ID})" in note["message"]
+    )
 
     # Two days late: overdue wording, and the calendar still shows it today.
     freezer.move_to("2027-01-01 20:00:00+00:00")
@@ -440,6 +442,39 @@ async def test_task_websocket_commands(
     assert msg["result"]["notes"] == "Size 16x25x1"
     assert msg["result"]["is_due"] is True
 
+    # Updating a task that does not exist, or to a name another task has.
+    msg = await _call(
+        ws, {"type": "appliance_binder/tasks/update", "task_id": "nope", "notes": "x"}
+    )
+    assert msg["error"]["code"] == "invalid_input"
+    assert msg["error"]["translation_key"] == "unknown_task"
+    other = await _call(
+        ws,
+        {
+            "type": "appliance_binder/tasks/add",
+            "appliance_id": FURNACE_ID,
+            "name": "Annual service",
+            "interval_days": 365,
+        },
+    )
+    msg = await _call(
+        ws,
+        {
+            "type": "appliance_binder/tasks/update",
+            "task_id": other["result"]["task_id"],
+            "name": "REPLACE FILTER",
+        },
+    )
+    assert msg["error"]["code"] == "invalid_input"
+    assert msg["error"]["translation_key"] == "task_exists"
+    await _call(
+        ws,
+        {
+            "type": "appliance_binder/tasks/remove",
+            "task_id": other["result"]["task_id"],
+        },
+    )
+
     msg = await _call(
         ws,
         {
@@ -534,11 +569,24 @@ async def test_blueprint_installed_once(
     assert dst.read_text() == "edited"
 
 
-def test_blueprint_parses(hass: HomeAssistant) -> None:
+async def test_blueprint_makes_a_valid_automation(hass: HomeAssistant) -> None:
+    """The blueprint's trigger and action blocks hold up once instantiated.
+
+    The trigger goes through Home Assistant's own validator. The action is a
+    mobile_app device action; that integration cannot be imported in the
+    test environment (its import chain needs a voice library), so the action
+    is checked against the fields mobile_app's notify action takes.
+    """
     from homeassistant.components.automation.config import (  # noqa: PLC0415
         AUTOMATION_BLUEPRINT_SCHEMA,
     )
-    from homeassistant.components.blueprint.models import Blueprint  # noqa: PLC0415
+    from homeassistant.components.blueprint.models import (  # noqa: PLC0415
+        Blueprint,
+        BlueprintInputs,
+    )
+    from homeassistant.helpers.trigger import (  # noqa: PLC0415
+        async_validate_trigger_config,
+    )
     from homeassistant.util import yaml  # noqa: PLC0415
 
     data = yaml.load_yaml(str(maintenance.blueprint_source()))
@@ -546,3 +594,47 @@ def test_blueprint_parses(hass: HomeAssistant) -> None:
         data, expected_domain="automation", schema=AUTOMATION_BLUEPRINT_SCHEMA
     )
     assert set(blueprint.inputs) == {"calendar", "notify_device", "lead"}
+
+    inputs = BlueprintInputs(
+        blueprint,
+        {
+            "alias": "Furnace reminder",
+            "use_blueprint": {
+                "path": "appliance_binder/maintenance_due.yaml",
+                "input": {"notify_device": "phone-device-id"},
+            },
+        },
+    )
+    inputs.validate()
+    config = inputs.async_substitute()
+    assert config["triggers"][0]["trigger"] == "calendar.event_started"
+    assert config["triggers"][0]["options"]["offset"] == {
+        "days": -6,
+        "hours": -15,
+        "minutes": 0,
+        "seconds": 0,
+    }
+    # The automation schema maps the "trigger" key to the platform first.
+    triggers = await async_validate_trigger_config(
+        hass, cv.TRIGGER_SCHEMA(config["triggers"])
+    )
+    assert triggers[0]["target"]["entity_id"] == [
+        "calendar.appliance_binder_maintenance"
+    ]
+    assert triggers[0]["options"]["offset"] == timedelta(days=-6, hours=-15)
+
+    action = config["actions"][0]
+    assert action["domain"] == "mobile_app"
+    assert action["type"] == "notify"
+    assert action["device_id"] == "phone-device-id"
+    assert set(action) <= {
+        "alias",
+        "domain",
+        "type",
+        "device_id",
+        "title",
+        "message",
+        "data",
+    }
+    assert "trigger.calendar_event.summary" in action["message"]
+    assert action["data"]["url"] == "{{ trigger.calendar_event.location }}"

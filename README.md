@@ -91,7 +91,7 @@ A task is due on its last done date plus the interval. A task that has never bee
 
 **Notifications.** On the day a task is due, Home Assistant shows a notification with a link to the appliance. It is cleared when the task is logged or removed. The **Notify in Home Assistant when maintenance is due** option turns this off.
 
-**Reminders on your phone.** The integration installs the **Appliance maintenance reminder** blueprint under **Settings**, **Automations & scenes**, **Blueprints**. Create an automation from it, pick the phone to notify (it must run the Companion app) and how far ahead to send the reminder. The reminder names the appliance and task and opens the appliance's page when tapped. The blueprint is copied once, so your edits to it are kept.
+**Reminders on your phone.** The integration installs the **Appliance maintenance reminder** blueprint under **Settings**, **Automations & scenes**, **Blueprints**. Create an automation from it, pick the phone to notify (it must run the Companion app) and how far ahead to send the reminder, entered as a negative offset: -6 days -15 hours sends it at 9 in the morning a week before, since a due date starts at midnight. The reminder names the appliance and task and opens the appliance's page when tapped. The blueprint is copied once, so your edits to it are kept.
 
 ## Entities
 
@@ -140,8 +140,8 @@ Open the integration in **Settings**, **Devices & services** and choose **Config
 
 | Option | Default | Notes |
 |---|---|---|
-| Storage folder | `appliance_binder` in the media folder | Must be inside a media directory and must already exist. |
-| Only administrators can make changes | Off | When off, anyone who is logged in can add appliances, upload and delete files and log maintenance. Viewing and downloading is always open to everyone who is logged in. |
+| Storage folder | `appliance_binder` in the media folder | Must be inside a media directory (`/media` on Home Assistant OS, or a folder listed under `media_dirs`) and must already exist. |
+| Only administrators can make changes | Off | When off, anyone who is logged in can add appliances, upload and delete files and log maintenance. Viewing, downloading and the whole-binder export stay open to everyone who is logged in, whatever this option says. |
 | Notify in Home Assistant when maintenance is due | On | One notification per task on the day it is due, cleared once it is logged. |
 
 Changing an option reloads the integration; nothing is lost. Adding, editing or deleting appliances does not reload it.
@@ -160,10 +160,11 @@ Deleting a single appliance, from the binder or from its device page, removes on
 - Files are PDF, JPEG, PNG and WebP only. No Office documents, no videos.
 - Appliances are not shared between Home Assistant instances, and the binder has no import; the export ZIP is for your own records.
 - The integration talks to nothing outside Home Assistant: no manual lookup service, no product database.
+- The sidebar page, the card and their messages are in English only. Entity names, the forms in Settings, the actions and the notifications follow Home Assistant's translations.
 
 ## Troubleshooting
 
-- **"Appliance Binder is not loaded"** when adding an appliance, or the entry shows an error in Settings: the storage folder is missing or not writable. Check the **Storage folder** option; with a NAS, check that the mount is connected. The integration retries on its own.
+- **"Appliance Binder is not running"** when adding an appliance, or a repair under **Settings**, **Repairs** says the storage folder cannot be reached: the folder is missing or not readable. Check the **Storage folder** option; with a NAS, check that the mount is connected. The integration retries on its own and the repair clears when the folder is back.
 - **"Only administrators can make changes"**: the **Only administrators can make changes** option is on. An administrator can turn it off under Configure.
 - **No notification when a task is due**: the option is off, or the task has never been logged, so it has no due date. The notification appears at midnight on the due day and whenever the task is changed.
 - **The phone reminder does not arrive**: open the automation created from the blueprint and check that the calendar is the binder's **Maintenance** calendar and the device runs the Companion app. The reminder fires once per due date, the chosen time ahead of midnight.

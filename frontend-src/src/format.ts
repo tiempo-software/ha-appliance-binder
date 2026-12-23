@@ -1,5 +1,26 @@
 import type { Appliance } from "./types";
 
+// An ISO date as the browser's locale writes it: "Mar 12, 2026".
+export const formatDate = (iso: string | null, language: string) =>
+  iso ? new Date(`${iso}T00:00:00`).toLocaleDateString(language, { year: "numeric", month: "short", day: "numeric" }) : "";
+
+// Today's date as YYYY-MM-DD in Home Assistant's time zone, so a task logged
+// from a phone in another zone lands on the same day the server uses.
+export function todayIn(timeZone: string | undefined): string {
+  try {
+    return new Date().toLocaleDateString("sv-SE", timeZone ? { timeZone } : undefined);
+  } catch {
+    return new Date().toLocaleDateString("sv-SE");
+  }
+}
+
+export function warrantyText(a: Appliance): string {
+  if (a.warranty_days_left === null || a.warranty_end === null) return "";
+  if (a.warranty_days_left < 0) return `Warranty ended ${Math.abs(a.warranty_days_left)} days ago`;
+  if (a.warranty_days_left === 0) return "Warranty ends today";
+  return `Warranty ends in ${a.warranty_days_left} days`;
+}
+
 // Bytes as people read them: "412 KB", "3.2 MB", "1.1 GB". Decimal units,
 // the same as Home Assistant's data size sensors.
 export function formatBytes(n: number): string {

@@ -166,6 +166,24 @@ def test_validate_storage_dir(hass, tmp_path: Path) -> None:
         fs.validate_storage_dir(hass, "/etc")
 
 
+def test_validate_storage_dir_follows_symlinks(hass, tmp_path: Path) -> None:
+    """A link inside the media folder that points outside it is refused."""
+    media = Path(hass.config.media_dirs["local"])
+    media.mkdir(parents=True, exist_ok=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (media / "escape").symlink_to(outside, target_is_directory=True)
+    with pytest.raises(fs.InvalidStorageDirError):
+        fs.validate_storage_dir(hass, str(media / "escape" / "binder"))
+    # A link that stays inside the media folder is fine.
+    (media / "real").mkdir()
+    (media / "alias").symlink_to(media / "real", target_is_directory=True)
+    assert (
+        fs.validate_storage_dir(hass, str(media / "alias"))
+        == (media / "real").resolve()
+    )
+
+
 def test_ensure_root_custom_missing(tmp_path: Path) -> None:
     with pytest.raises(fs.StorageUnavailableError):
         fs.ensure_root(tmp_path / "nas" / "binder", create=False)

@@ -36,7 +36,7 @@ def message_for(appliance_name: str, task: MaintenanceTask, today: date) -> str:
     link = f"/{PANEL_URL_PATH}/{task.appliance_id}"
     return (
         f"{task.name} on {appliance_name} {when}. "
-        f"Every {task.interval_days} days. [Open {appliance_name}]({link})"
+        f"Every {task.interval_days} days. [Open in Appliance Binder]({link})"
     )
 
 

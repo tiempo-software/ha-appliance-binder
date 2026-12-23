@@ -2,10 +2,10 @@
 
 The panel lets any user with write access manage appliances. The result must
 be the same as the Settings path: the same subentry data, device and entities.
-So this module reuses the flow's cleaning and validation and then changes the
-subentries directly. Each call applies the change to devices, entities and
-files before it returns, so the caller's next request sees the new state; the
-entry's update listener finds nothing left to do.
+So this module uses the same cleaning and validation (see validation.py) and
+then changes the subentries directly. Each call applies the change to devices,
+entities and files before it returns, so the caller's next request sees the
+new state; the entry's update listener finds nothing left to do.
 """
 
 from __future__ import annotations
@@ -18,10 +18,10 @@ from typing import Any
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers.typing import VolDictType
 from homeassistant.util import dt as dt_util, ulid as ulid_util
 import probatio
 
-from .config_flow import clean_appliance_input, validate_input
 from .const import (
     CATEGORIES,
     CONF_APPLIANCE_ID,
@@ -44,6 +44,7 @@ from .const import (
 )
 from .devices import async_apply_appliance_changes
 from .runtime import BinderRuntime
+from .validation import clean_appliance_input, validate_input
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -57,7 +58,7 @@ def _text(limit: int) -> Any:
 
 # The fields the panel may send. Every field is optional so the same schema
 # serves add and edit; a missing field clears the value on edit.
-FIELD_SCHEMA: dict[Any, Any] = {
+FIELD_SCHEMA: VolDictType = {
     probatio.Optional(CONF_NAME): _text(_SHORT_TEXT),
     probatio.Optional(CONF_CATEGORY): probatio.Any(None, probatio.In(CATEGORIES)),
     probatio.Optional(CONF_MANUFACTURER): _text(_SHORT_TEXT),

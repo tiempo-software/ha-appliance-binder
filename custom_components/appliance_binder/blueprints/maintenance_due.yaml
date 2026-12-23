@@ -25,9 +25,9 @@ blueprint:
     lead:
       name: How far ahead
       description: >-
-        How long before the due date to send the reminder. A due date starts
-        at midnight, so 6 days and 15 hours means 9 in the morning, a week
-        ahead.
+        How long before the due date to send the reminder, as a negative
+        offset. A due date starts at midnight, so -6 days -15 hours sends the
+        reminder at 9 in the morning, a week ahead.
       default:
         days: -6
         hours: -15

@@ -9,6 +9,7 @@ export interface HomeAssistant {
   callWS<T>(msg: Record<string, unknown>): Promise<T>;
   fetchWithAuth(path: string, init?: RequestInit): Promise<Response>;
   hassUrl(path?: string): string;
+  config?: { time_zone?: string };
 }
 
 export interface Route {
@@ -57,6 +58,7 @@ export interface Appliance {
   warranty_end_explicit: string | null;
   notes: string | null;
   website: string | null;
+  storage: Omit<StorageUsage, "free_bytes">;
   files: StoredFile[];
   tasks: MaintenanceTask[];
 }
@@ -104,7 +106,6 @@ export interface StorageUsage {
 export interface BinderConfig {
   can_write: boolean;
   is_default_root: boolean;
-  entry_id: string;
   storage: StorageUsage;
   areas: Area[];
   suggested_tasks: Record<string, SuggestedTask[]>;

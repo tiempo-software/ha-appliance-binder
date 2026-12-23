@@ -13,7 +13,7 @@ import {
   uploadFile,
 } from "./api";
 import "./appliance-form";
-import { formatBytes, nextTaskLine } from "./format";
+import { formatBytes, formatDate, nextTaskLine, warrantyText } from "./format";
 import { DOCUMENT_TYPES } from "./labels";
 import "./maintenance";
 import "./pdf-viewer";
@@ -27,6 +27,15 @@ const RESIGN_INTERVAL_MS = 5 * 60_000;
 // times, before showing the message.
 const RELOAD_RETRY_MS = 500;
 const RELOAD_RETRIES = 20;
+
+// An open document or photo, with signed URLs and when they expire.
+interface Viewer {
+  file: StoredFile;
+  url: string;
+  linkUrl: string;
+  downloadUrl: string;
+  expires: number;
+}
 
 interface Confirmation {
   title: string;
@@ -45,19 +54,14 @@ interface FileEdit {
   error: string;
 }
 
-const formatDate = (iso: string | null, language: string) =>
-  iso ? new Date(`${iso}T00:00:00`).toLocaleDateString(language, { year: "numeric", month: "short", day: "numeric" }) : "";
-
 // Errors from callWS are plain objects with code and message, not Error instances.
 const errorText = (err: unknown): string =>
   err instanceof Error ? err.message : ((err as { message?: string })?.message ?? String(err));
 
-function warrantyText(a: Appliance): string {
-  if (a.warranty_days_left === null || a.warranty_end === null) return "";
-  if (a.warranty_days_left < 0) return `Warranty ended ${Math.abs(a.warranty_days_left)} days ago`;
-  if (a.warranty_days_left === 0) return "Warranty ends today";
-  return `Warranty ends in ${a.warranty_days_left} days`;
-}
+// The frontend's own menu button is not a public API. Use it when it is
+// there; otherwise a plain button that asks the frontend to open the sidebar.
+const hasMenuButton = () => Boolean(customElements.get("ha-menu-button"));
+const MENU_ICON = "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z";
 
 const warrantyEndingSoon = (a: Appliance): boolean =>
   a.warranty_days_left !== null && a.warranty_days_left >= 0 && a.warranty_days_left <= 30;
@@ -98,7 +102,7 @@ export class ApplianceBinderPanel extends LitElement {
   @state() private _config: BinderConfig | null = null;
   @state() private _selectedId: string | null = null;
   @state() private _search = "";
-  @state() private _viewer: { file: StoredFile; url: string; downloadUrl: string } | null = null;
+  @state() private _viewer: Viewer | null = null;
   private _resignTimer = 0;
   @state() private _photoUrls = new Map<string, { url: string; expires: number }>();
   @state() private _busy = "";
@@ -120,7 +124,16 @@ export class ApplianceBinderPanel extends LitElement {
       height: 100dvh;
       background: var(--primary-background-color);
       color: var(--primary-text-color);
-      font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif);
+      font-family: var(--ha-font-family-body, Roboto, sans-serif);
+    }
+    header button.menu {
+      background: none;
+      border: none;
+      color: inherit;
+      padding: 8px;
+      margin-right: 4px;
+      cursor: pointer;
+      display: flex;
     }
     header {
       display: flex;
@@ -555,8 +568,12 @@ export class ApplianceBinderPanel extends LitElement {
   connectedCallback(): void {
     super.connectedCallback();
     this.toggleAttribute("narrow", this.narrow);
-    // Signed URLs expire; a panel left open on a tablet must not show broken photos.
-    this._resignTimer = window.setInterval(() => void this._loadThumbnails(), RESIGN_INTERVAL_MS);
+    // Signed URLs expire; a panel left open on a tablet must not show broken
+    // photos or dead download links.
+    this._resignTimer = window.setInterval(() => {
+      void this._loadThumbnails();
+      void this._resignViewer();
+    }, RESIGN_INTERVAL_MS);
   }
 
   disconnectedCallback(): void {
@@ -627,15 +644,28 @@ export class ApplianceBinderPanel extends LitElement {
   }
 
   private async _open(file: StoredFile): Promise<void> {
+    const links = await this._signViewer(file);
+    this._viewer = { file, url: links.linkUrl, ...links };
+  }
+
+  private async _signViewer(file: StoredFile): Promise<Omit<Viewer, "file" | "url">> {
     const [inline, download] = await Promise.all([
       signFile(this.hass, file.file_id),
       signFile(this.hass, file.file_id, true),
     ]);
-    this._viewer = {
-      file,
-      url: this.hass.hassUrl(inline.url),
+    return {
+      linkUrl: this.hass.hassUrl(inline.url),
       downloadUrl: this.hass.hassUrl(download.url),
+      expires: Date.now() + Math.min(inline.expires_in, download.expires_in) * 1000,
     };
+  }
+
+  /** Re-sign the open viewer's links before they expire. The loaded document is kept. */
+  private async _resignViewer(): Promise<void> {
+    const viewer = this._viewer;
+    if (!viewer || viewer.expires > Date.now() + RESIGN_INTERVAL_MS + SIGNED_URL_MARGIN_MS) return;
+    const links = await this._signViewer(viewer.file);
+    if (this._viewer?.file.file_id === viewer.file.file_id) this._viewer = { ...this._viewer, ...links };
   }
 
   private async _download(file: StoredFile): Promise<void> {
@@ -796,9 +826,7 @@ export class ApplianceBinderPanel extends LitElement {
     const showDetail = !this.narrow || !!selected;
     return html`
       <header>
-        ${this.narrow && !selected
-          ? html`<ha-menu-button .hass=${this.hass} .narrow=${this.narrow}></ha-menu-button>`
-          : nothing}
+        ${this.narrow && !selected ? this._renderMenuButton() : nothing}
         <h1>Appliance Binder</h1>
         ${showList
           ? html`<input
@@ -881,6 +909,19 @@ export class ApplianceBinderPanel extends LitElement {
   }
 
   /** How much space the binder's files take, under the appliance list. */
+  private _renderMenuButton() {
+    if (hasMenuButton()) {
+      return html`<ha-menu-button .hass=${this.hass} .narrow=${this.narrow}></ha-menu-button>`;
+    }
+    return html`<button
+      class="menu"
+      aria-label="Open the sidebar"
+      @click=${() => this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true }))}
+    >
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d=${MENU_ICON}></path></svg>
+    </button>`;
+  }
+
   private _renderStorage(storage: StorageUsage) {
     if (!storage.files) return nothing;
     const room = storage.free_bytes !== null ? storage.bytes + storage.free_bytes : null;
@@ -988,7 +1029,7 @@ export class ApplianceBinderPanel extends LitElement {
             : nothing;
         })()}
         ${a.files.length
-          ? html`<dt>Storage</dt><dd>${formatBytes(a.files.reduce((sum, f) => sum + f.size, 0))} in ${a.files.length} ${a.files.length === 1 ? "file" : "files"}</dd>`
+          ? html`<dt>Storage</dt><dd>${formatBytes(a.storage.bytes)} in ${a.storage.files} ${a.storage.files === 1 ? "file" : "files"}</dd>`
           : nothing}
       </dl>
       ${a.notes ? html`<section><h2>Notes</h2><pre class="notes">${a.notes}</pre></section>` : nothing}
@@ -1066,7 +1107,7 @@ export class ApplianceBinderPanel extends LitElement {
     </main>`;
   }
 
-  private _renderViewer(viewer: { file: StoredFile; url: string; downloadUrl: string }) {
+  private _renderViewer(viewer: Viewer) {
     const staticUrl = this.panel.config?.static_url ?? "/appliance_binder_static";
     if (viewer.file.kind === "document") {
       return html`<div class="overlay">
@@ -1075,6 +1116,7 @@ export class ApplianceBinderPanel extends LitElement {
           .staticUrl=${staticUrl}
           .fileName=${viewer.file.original_name}
           .downloadUrl=${viewer.downloadUrl}
+          .linkUrl=${viewer.linkUrl}
           @close=${() => { this._viewer = null; }}
         ></ab-pdf-viewer>
       </div>`;
@@ -1083,7 +1125,7 @@ export class ApplianceBinderPanel extends LitElement {
     return html`<div class="overlay image">
       <div class="bar">
         <button @click=${() => { this._viewer = null; }}>Close</button>
-        <span>${viewer.file.original_name}</span>
+        <span>${viewer.file.original_name}${viewer.file.width && viewer.file.height ? ` (${viewer.file.width} × ${viewer.file.height})` : ""}</span>
         ${canWrite ? html`<button @click=${() => this._editFile(viewer.file)}>Rename</button>` : nothing}
         <a href=${viewer.downloadUrl} download=${viewer.file.original_name}>Download</a>
       </div>

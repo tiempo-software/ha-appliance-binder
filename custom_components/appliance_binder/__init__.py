@@ -18,7 +18,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryNotReady
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, issue_registry as ir
 from homeassistant.helpers.device_registry import DeviceEntry
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_loaded_integration
@@ -58,6 +58,8 @@ PLATFORMS: list[Platform] = [
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 _DATA_SETUP_DONE = f"{DOMAIN}_setup_done"
+# Repair issue raised while the storage folder cannot be reached.
+ISSUE_STORAGE_UNAVAILABLE = "storage_unavailable"
 # The module URL of the registered panel, so a reload keeps it in place.
 _DATA_PANEL_URL = f"{DOMAIN}_panel_url"
 
@@ -103,11 +105,21 @@ async def async_setup_entry(
         )
     except fs.StorageUnavailableError as err:
         _LOGGER.warning("Storage folder %s is not available; will retry", root)
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            ISSUE_STORAGE_UNAVAILABLE,
+            is_fixable=False,
+            severity=ir.IssueSeverity.ERROR,
+            translation_key=ISSUE_STORAGE_UNAVAILABLE,
+            translation_placeholders={"path": str(root)},
+        )
         raise ConfigEntryNotReady(
             translation_domain=DOMAIN,
             translation_key="storage_unavailable",
             translation_placeholders={"path": str(root)},
         ) from err
+    ir.async_delete_issue(hass, DOMAIN, ISSUE_STORAGE_UNAVAILABLE)
 
     swept = await hass.async_add_executor_job(fs.sweep_temp, root)
     if swept:
@@ -164,6 +176,7 @@ async def async_remove_entry(
 ) -> None:
     """Delete every file and due notification when the integration is removed."""
     _remove_panel(hass)
+    ir.async_delete_issue(hass, DOMAIN, ISSUE_STORAGE_UNAVAILABLE)
     root = fs.resolve_root(hass, entry.options)
     store = FileStore(hass, entry.entry_id)
     await store.async_load()

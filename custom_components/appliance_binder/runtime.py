@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import date
 import logging
@@ -19,6 +18,7 @@ from homeassistant.core import Context, HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.typing import Undefined
 from homeassistant.util import dt as dt_util
 
 from . import files as fs
@@ -39,8 +39,6 @@ from .models import Appliance, MaintenanceTask, StorageUsage, StoredFile, utcnow
 from .store import FileStore
 
 _LOGGER = logging.getLogger(__name__)
-
-_UNSET: Any = object()
 
 
 class NotAllowedError(ServiceValidationError):
@@ -310,8 +308,8 @@ class BinderRuntime:
         hass: HomeAssistant,
         file_id: str,
         *,
-        name: str = _UNSET,
-        document_type: str | None = _UNSET,
+        name: str | Undefined = Undefined,
+        document_type: str | Undefined | None = Undefined,
     ) -> StoredFile | None:
         """Rename a file or change a document's type. The file on disk is untouched.
 
@@ -322,9 +320,9 @@ class BinderRuntime:
         stored = self.store.get(file_id)
         if stored is None:
             return None
-        if name is not _UNSET:
+        if name is not Undefined:
             stored.original_name = name.strip()[:255]
-        if document_type is not _UNSET and stored.kind == "document":
+        if document_type is not Undefined and stored.kind == "document":
             stored.document_type = document_type
         await self.store.async_add(stored)
         self.refresh()
@@ -467,26 +465,26 @@ class BinderRuntime:
         hass: HomeAssistant,
         task_id: str,
         *,
-        name: str = _UNSET,
-        interval_days: int = _UNSET,
-        last_done: date | None = _UNSET,
-        notes: str | None = _UNSET,
+        name: str | Undefined = Undefined,
+        interval_days: int | Undefined = Undefined,
+        last_done: date | Undefined | None = Undefined,
+        notes: str | Undefined | None = Undefined,
     ) -> MaintenanceTask:
         """Change a task's details. Omitted arguments keep their value."""
         task = self.task(task_id)
         renamed = False
-        if name is not _UNSET and name.strip() != task.name:
+        if name is not Undefined and name.strip() != task.name:
             new_name = name.strip()
             for other in self.store.tasks_for(task.appliance_id):
                 if other.task_id != task_id and other.name.lower() == new_name.lower():
                     raise TaskExistsError(new_name, self._name_for(task.appliance_id))
             task.name = new_name
             renamed = True
-        if interval_days is not _UNSET:
+        if interval_days is not Undefined:
             task.interval_days = interval_days
-        if last_done is not _UNSET:
+        if last_done is not Undefined:
             task.last_done = last_done.isoformat() if last_done else None
-        if notes is not _UNSET:
+        if notes is not Undefined:
             task.notes = (notes or "").strip() or None
         await self.store.async_put_task(task)
         self.refresh()
@@ -574,6 +572,7 @@ class BinderRuntime:
             "under_warranty": appliance.under_warranty(),
             "notes": appliance.notes,
             "website": appliance.website,
+            "storage": appliance.storage.as_dict(),
             "files": [f.as_dict() for f in appliance.files],
             "tasks": [serialize_task(t) for t in appliance.tasks],
         }
@@ -612,6 +611,3 @@ def get_runtime(hass: HomeAssistant) -> BinderRuntime | None:
         if runtime is not None:
             return runtime
     return None
-
-
-ExecutorFunc = Callable[..., Any]

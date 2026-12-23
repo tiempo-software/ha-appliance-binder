@@ -26,7 +26,7 @@ from .runtime import BinderRuntime, get_runtime, serialize_task
 
 ERR_NOT_LOADED = "not_loaded"
 ERR_INVALID_INPUT = "invalid_input"
-_NOT_LOADED_MESSAGE = "Appliance Binder is not loaded"
+_NOT_LOADED_MESSAGE = "Appliance Binder is not running. Check its storage folder."
 
 
 def _runtime_or_error(
@@ -77,7 +77,6 @@ def ws_config(
         {
             "can_write": runtime.can_write(connection.user),
             "is_default_root": runtime.is_default_root,
-            "entry_id": runtime.entry.entry_id,
             "storage": {**runtime.storage().as_dict(), "free_bytes": runtime.disk_free},
             "areas": areas,
             "suggested_tasks": {
