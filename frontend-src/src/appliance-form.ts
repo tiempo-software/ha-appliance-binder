@@ -54,8 +54,12 @@ export class ApplianceForm extends LitElement {
   @state() private _fields: ApplianceFields = emptyFields();
   @state() private _error = "";
   @state() private _busy = "";
+  @state() private _pulse = false;
   private _manual: File | null = null;
   private _photo: File | null = null;
+  // The fields as they were when the form opened, to tell an untouched form
+  // from one with unsaved changes.
+  private _initial = "";
 
   static styles = css`
     :host {
@@ -79,6 +83,19 @@ export class ApplianceForm extends LitElement {
       padding: 20px 24px 16px;
       box-sizing: border-box;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+    }
+    /* A click outside a form with unsaved changes nudges it instead of
+       closing it, the same as Home Assistant's own dialogs. */
+    form:focus {
+      outline: none;
+    }
+    form.pulse {
+      animation: pulse 250ms ease-out;
+    }
+    @keyframes pulse {
+      50% {
+        transform: scale(1.02);
+      }
     }
     h2 {
       font-size: 20px;
@@ -184,12 +201,48 @@ export class ApplianceForm extends LitElement {
     }
   `;
 
+  connectedCallback(): void {
+    super.connectedCallback();
+    this.addEventListener("pointerdown", this._outsideClick);
+    this.addEventListener("keydown", this._escape);
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.removeEventListener("pointerdown", this._outsideClick);
+    this.removeEventListener("keydown", this._escape);
+  }
+
+  private _escape = (event: KeyboardEvent): void => {
+    if (event.key === "Escape") this._cancel();
+  };
+
   protected willUpdate(changed: Map<string, unknown>): void {
     if (changed.has("appliance")) {
       this._fields = this.appliance ? fieldsFrom(this.appliance) : emptyFields();
+      this._initial = JSON.stringify(this._fields);
       this._error = "";
     }
   }
+
+  private get _dirty(): boolean {
+    return JSON.stringify(this._fields) !== this._initial || this._manual !== null || this._photo !== null;
+  }
+
+  // The host element is the scrim; the form sits inside it.
+  private _outsideClick = (event: PointerEvent): void => {
+    if (event.composedPath()[0] !== this || this._busy) return;
+    // Cancelling the pointer event keeps the browser from moving focus to
+    // the page, so Escape still reaches the form afterwards.
+    event.preventDefault();
+    if (!this._dirty) {
+      this._cancel();
+      return;
+    }
+    this.renderRoot.querySelector<HTMLElement>("form")?.focus();
+    this._pulse = false;
+    void this.updateComplete.then(() => { this._pulse = true; });
+  };
 
   protected firstUpdated(): void {
     this.renderRoot.querySelector<HTMLInputElement>("input[name=name]")?.focus();
@@ -277,7 +330,12 @@ export class ApplianceForm extends LitElement {
 
   protected render() {
     const editing = this.appliance !== null;
-    return html`<form @submit=${this._submit} @keydown=${(e: KeyboardEvent) => { if (e.key === "Escape") this._cancel(); }}>
+    return html`<form
+      tabindex="-1"
+      class=${this._pulse ? "pulse" : ""}
+      @animationend=${() => { this._pulse = false; }}
+      @submit=${this._submit}
+    >
       <h2>${editing ? "Edit appliance" : "Add appliance"}</h2>
       ${this._error ? html`<div class="note error" role="alert">${this._error}</div>` : nothing}
       ${this._busy ? html`<div class="note">${this._busy}</div>` : nothing}

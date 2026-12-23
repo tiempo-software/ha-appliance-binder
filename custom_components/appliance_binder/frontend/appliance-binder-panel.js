@@ -676,7 +676,13 @@ var gn = 200, _n = 5e3, er = () => ({
 	notes: e.notes ?? ""
 }), nr = class extends pt {
 	constructor(...e) {
-		super(...e), this.appliance = null, this.areas = [], this._fields = er(), this._error = "", this._busy = "", this._manual = null, this._photo = null;
+		super(...e), this.appliance = null, this.areas = [], this._fields = er(), this._error = "", this._busy = "", this._pulse = !1, this._manual = null, this._photo = null, this._initial = "", this._escape = (e) => {
+			e.key === "Escape" && this._cancel();
+		}, this._outsideClick = (e) => {
+			e.composedPath()[0] !== this || this._busy || (e.preventDefault(), this._dirty ? (this.renderRoot.querySelector("form")?.focus(), this._pulse = !1, this.updateComplete.then(() => {
+				this._pulse = !0;
+			})) : this._cancel());
+		};
 	}
 	static {
 		this.styles = o`
@@ -701,6 +707,19 @@ var gn = 200, _n = 5e3, er = () => ({
       padding: 20px 24px 16px;
       box-sizing: border-box;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+    }
+    /* A click outside a form with unsaved changes nudges it instead of
+       closing it, the same as Home Assistant's own dialogs. */
+    form:focus {
+      outline: none;
+    }
+    form.pulse {
+      animation: pulse 250ms ease-out;
+    }
+    @keyframes pulse {
+      50% {
+        transform: scale(1.02);
+      }
     }
     h2 {
       font-size: 20px;
@@ -806,8 +825,17 @@ var gn = 200, _n = 5e3, er = () => ({
     }
   `;
 	}
+	connectedCallback() {
+		super.connectedCallback(), this.addEventListener("pointerdown", this._outsideClick), this.addEventListener("keydown", this._escape);
+	}
+	disconnectedCallback() {
+		super.disconnectedCallback(), this.removeEventListener("pointerdown", this._outsideClick), this.removeEventListener("keydown", this._escape);
+	}
 	willUpdate(e) {
-		e.has("appliance") && (this._fields = this.appliance ? tr(this.appliance) : er(), this._error = "");
+		e.has("appliance") && (this._fields = this.appliance ? tr(this.appliance) : er(), this._initial = JSON.stringify(this._fields), this._error = "");
+	}
+	get _dirty() {
+		return JSON.stringify(this._fields) !== this._initial || this._manual !== null || this._photo !== null;
 	}
 	firstUpdated() {
 		this.renderRoot.querySelector("input[name=name]")?.focus();
@@ -880,9 +908,14 @@ var gn = 200, _n = 5e3, er = () => ({
 	}
 	render() {
 		let e = this.appliance !== null;
-		return A`<form @submit=${this._submit} @keydown=${(e) => {
-			e.key === "Escape" && this._cancel();
-		}}>
+		return A`<form
+      tabindex="-1"
+      class=${this._pulse ? "pulse" : ""}
+      @animationend=${() => {
+			this._pulse = !1;
+		}}
+      @submit=${this._submit}
+    >
       <h2>${e ? "Edit appliance" : "Add appliance"}</h2>
       ${this._error ? A`<div class="note error" role="alert">${this._error}</div>` : j}
       ${this._busy ? A`<div class="note">${this._busy}</div>` : j}
@@ -940,7 +973,7 @@ var gn = 200, _n = 5e3, er = () => ({
     </form>`;
 	}
 };
-P([M({ attribute: !1 })], nr.prototype, "hass", void 0), P([M({ attribute: !1 })], nr.prototype, "appliance", void 0), P([M({ attribute: !1 })], nr.prototype, "areas", void 0), P([N()], nr.prototype, "_fields", void 0), P([N()], nr.prototype, "_error", void 0), P([N()], nr.prototype, "_busy", void 0), customElements.get("ab-appliance-form") || customElements.define("ab-appliance-form", nr);
+P([M({ attribute: !1 })], nr.prototype, "hass", void 0), P([M({ attribute: !1 })], nr.prototype, "appliance", void 0), P([M({ attribute: !1 })], nr.prototype, "areas", void 0), P([N()], nr.prototype, "_fields", void 0), P([N()], nr.prototype, "_error", void 0), P([N()], nr.prototype, "_busy", void 0), P([N()], nr.prototype, "_pulse", void 0), customElements.get("ab-appliance-form") || customElements.define("ab-appliance-form", nr);
 // src/maintenance.ts
 var rr = (e, t) => e ? (/* @__PURE__ */ new Date(`${e}T00:00:00`)).toLocaleDateString(t, {
 	year: "numeric",
