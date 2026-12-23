@@ -117,6 +117,19 @@ async def test_website(
     kettle = next(a for a in msg["result"] if a["name"] == "Kettle")
     assert kettle["website"] == "https://www.example.com/kettle"
 
+    # A host with a port is not a scheme.
+    msg = await _call(
+        ws,
+        {
+            "type": "appliance_binder/appliances/create",
+            "name": "Mixer",
+            "website": "www.example.com:8080/support",
+        },
+    )
+    assert msg["success"], msg
+    mixer = setup_entry.runtime_data.appliance(msg["result"]["appliance_id"])
+    assert mixer.website == "https://www.example.com:8080/support"
+
     # Anything but http(s) with a host is refused, scripts included.
     for website in (
         "javascript:alert(1)",
@@ -397,8 +410,19 @@ async def test_export(
     await _add_pdf(hass, setup_entry, DISHWASHER_ID, "Manual.pdf")
     await _add_pdf(hass, setup_entry, DISHWASHER_ID, "Manual.pdf")
     await _add_pdf(hass, setup_entry, FURNACE_ID, "Furnace guide.pdf")
+    basement = ar.async_get(hass).async_get_or_create("Basement")
 
     ws = await hass_ws_client(hass)
+    msg = await _call(
+        ws,
+        {
+            "type": "appliance_binder/appliances/update",
+            "appliance_id": FURNACE_ID,
+            "name": "Furnace",
+            "area": basement.id,
+        },
+    )
+    assert msg["success"], msg
     msg = await _call(ws, {"type": "appliance_binder/export/sign"})
     assert msg["success"]
     assert msg["result"]["url"].startswith(API_EXPORT_PATH)
@@ -423,6 +447,12 @@ async def test_export(
         index = json.loads(archive.read("binder.json"))
         assert [a["folder"] for a in index["appliances"]] == ["Dishwasher", "Furnace"]
         assert index["appliances"][0]["serial_number"] == "SN-12345"
+        # The area is written by name, the website as stored.
+        assert index["appliances"][0]["area"] is None
+        assert index["appliances"][1]["area"] == "Basement"
+        assert "website" in index["appliances"][0]
+        furnace = json.loads(archive.read("Furnace/appliance.json"))
+        assert furnace["area"] == "Basement"
         assert [f["file"] for f in index["appliances"][0]["files"]] == [
             "Manual.pdf",
             "Manual-2.pdf",

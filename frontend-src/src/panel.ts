@@ -633,6 +633,13 @@ export class ApplianceBinderPanel extends LitElement {
       color: var(--secondary-text-color);
       font-size: 13px;
     }
+    :host([narrow]) .doc {
+      flex-wrap: wrap;
+      row-gap: 4px;
+    }
+    :host([narrow]) .doc .name {
+      flex-basis: 100%;
+    }
     .photos {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
@@ -651,19 +658,6 @@ export class ApplianceBinderPanel extends LitElement {
       object-fit: cover;
       cursor: pointer;
       display: block;
-    }
-    .photo button {
-      position: absolute;
-      right: 4px;
-      top: 4px;
-      font: inherit;
-      font-size: 12px;
-      background: rgba(0, 0, 0, 0.6);
-      color: white;
-      border: none;
-      border-radius: 4px;
-      padding: 2px 6px;
-      cursor: pointer;
     }
     .overlay {
       position: fixed;
@@ -856,6 +850,7 @@ export class ApplianceBinderPanel extends LitElement {
       downloadAll: null,
       action: async () => {
         await deleteFile(this.hass, file.file_id);
+        if (this._viewer?.file.file_id === file.file_id) this._viewer = null;
         await this._refresh();
       },
     };
@@ -1251,7 +1246,6 @@ export class ApplianceBinderPanel extends LitElement {
                     ${this._photoUrls.has(f.file_id)
                       ? html`<img src=${this._photoUrls.get(f.file_id)!.url} alt=${f.original_name} loading="lazy" @click=${() => this._open(f)} />`
                       : nothing}
-                    ${canWrite ? html`<button @click=${() => this._delete(f)}>Delete</button>` : nothing}
                   </div>
                 `,
               )}
@@ -1333,6 +1327,7 @@ export class ApplianceBinderPanel extends LitElement {
         <button @click=${() => { this._viewer = null; }}>Close</button>
         <span>${viewer.file.original_name}${viewer.file.width && viewer.file.height ? ` (${viewer.file.width} × ${viewer.file.height})` : ""}</span>
         ${canWrite ? html`<button @click=${() => this._editFile(viewer.file)}>Rename</button>` : nothing}
+        ${canWrite ? html`<button @click=${() => this._delete(viewer.file)}>Delete</button>` : nothing}
         <a href=${viewer.downloadUrl} download=${viewer.file.original_name}>Download</a>
       </div>
       <img src=${viewer.url} alt=${viewer.file.original_name} />

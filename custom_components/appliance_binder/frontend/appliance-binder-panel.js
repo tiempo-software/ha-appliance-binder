@@ -18919,6 +18919,13 @@ var $ = class extends pt {
       color: var(--secondary-text-color);
       font-size: 13px;
     }
+    :host([narrow]) .doc {
+      flex-wrap: wrap;
+      row-gap: 4px;
+    }
+    :host([narrow]) .doc .name {
+      flex-basis: 100%;
+    }
     .photos {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
@@ -18937,19 +18944,6 @@ var $ = class extends pt {
       object-fit: cover;
       cursor: pointer;
       display: block;
-    }
-    .photo button {
-      position: absolute;
-      right: 4px;
-      top: 4px;
-      font: inherit;
-      font-size: 12px;
-      background: rgba(0, 0, 0, 0.6);
-      color: white;
-      border: none;
-      border-radius: 4px;
-      padding: 2px 6px;
-      cursor: pointer;
     }
     .overlay {
       position: fixed;
@@ -19098,7 +19092,7 @@ var $ = class extends pt {
 			files: [],
 			downloadAll: null,
 			action: async () => {
-				await mn(this.hass, e.file_id), await this._refresh();
+				await mn(this.hass, e.file_id), this._viewer?.file.file_id === e.file_id && (this._viewer = null), await this._refresh();
 			}
 		};
 	}
@@ -19448,7 +19442,6 @@ var $ = class extends pt {
               ${r.map((e) => A`
                   <div class="photo">
                     ${this._photoUrls.has(e.file_id) ? A`<img src=${this._photoUrls.get(e.file_id).url} alt=${e.original_name} loading="lazy" @click=${() => this._open(e)} />` : j}
-                    ${t ? A`<button @click=${() => this._delete(e)}>Delete</button>` : j}
                   </div>
                 `)}
             </div>` : A`<div style="color: var(--secondary-text-color)">No photos.</div>`}
@@ -19515,6 +19508,7 @@ var $ = class extends pt {
 		}}>Close</button>
         <span>${e.file.original_name}${e.file.width && e.file.height ? ` (${e.file.width} × ${e.file.height})` : ""}</span>
         ${n ? A`<button @click=${() => this._editFile(e.file)}>Rename</button>` : j}
+        ${n ? A`<button @click=${() => this._delete(e.file)}>Delete</button>` : j}
         <a href=${e.downloadUrl} download=${e.file.original_name}>Download</a>
       </div>
       <img src=${e.url} alt=${e.file.original_name} />

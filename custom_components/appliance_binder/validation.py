@@ -43,8 +43,9 @@ TEXT_FIELDS = (
 )
 UPLOAD_FIELDS = (CONF_MANUAL_UPLOAD, CONF_PHOTO_UPLOAD)
 # Anything that starts like a URL scheme, so a typed "javascript:" is not
-# turned into https://javascript:.
-_HAS_SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
+# turned into https://javascript:. A scheme has no dot, so "www.example.com:8080"
+# is a host with a port, not a scheme.
+_HAS_SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+-]*:")
 
 
 def clean_appliance_input(user_input: Mapping[str, Any]) -> dict[str, Any]:

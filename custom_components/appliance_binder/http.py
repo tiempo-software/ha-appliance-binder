@@ -304,7 +304,12 @@ class ArchiveView(HomeAssistantView):
                 hass,
                 request,
                 runtime,
-                partial(fs.build_archive, runtime.root, appliance),
+                partial(
+                    fs.build_archive,
+                    runtime.root,
+                    appliance,
+                    area_name=runtime.area_name(hass, appliance),
+                ),
                 fs.archive_name(appliance),
             )
 
@@ -322,6 +327,8 @@ class ExportView(HomeAssistantView):
         runtime = _runtime_or_503(request)
         today = dt_util.now().date().isoformat()
         exported_at = dt_util.utcnow().isoformat()
+        appliances = list(runtime.appliances.values())
+        area_names = {a.appliance_id: runtime.area_name(hass, a) for a in appliances}
         async with _ARCHIVE_SLOTS:
             return await _build_and_stream(
                 hass,
@@ -330,8 +337,9 @@ class ExportView(HomeAssistantView):
                 partial(
                     fs.build_export,
                     runtime.root,
-                    list(runtime.appliances.values()),
+                    appliances,
                     exported_at=exported_at,
+                    area_names=area_names,
                 ),
                 fs.export_name(today),
             )

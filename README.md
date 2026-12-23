@@ -2,10 +2,6 @@
 
 A Home Assistant integration for the appliances that have no network connection: the dishwasher, the furnace, the water heater, the mixer. Each one becomes a Home Assistant device with its manual, photos, model and serial numbers, purchase date, warranty and maintenance schedule attached.
 
-<!-- ha-marketplace:exclude-start -->
-> **Status:** phases 1 to 5 are built, pass their tests, and have been checked end to end in a live Home Assistant 2026.12.3. Not yet tried in the Companion apps. Not yet listed in the Marketplace. The implementation plan and what shipped so far are in [docs/planning/appliance-binder.md](docs/planning/appliance-binder.md); development notes are in [docs/development.md](docs/development.md).
-<!-- ha-marketplace:exclude-end -->
-
 ## Help
 
 This page is the integration's documentation. **Help** in the Appliance Binder sidebar page opens it, and so does **Documentation** in the menu of the integration's page under **Settings**, **Devices & services**.
@@ -24,6 +20,9 @@ This page is the integration's documentation. **Help** in the Appliance Binder s
 - **Storage figures**: how much space the files take, in total and per appliance, so a stack of large PDFs or a lot of photos does not go unnoticed.
 - **A sidebar page** for browsing and editing, and **a dashboard card** that shows one appliance.
 
+![The Appliance Binder page: appliances grouped by area, as cards with their newest photo, with the binder's storage figures above them](docs/screenshots/appliance-list-light.png#gh-light-mode-only)
+![The Appliance Binder page: appliances grouped by area, as cards with their newest photo, with the binder's storage figures above them](docs/screenshots/appliance-list-dark.png#gh-dark-mode-only)
+
 ## Requirements
 
 - Home Assistant 2026.12.0 or newer, any install type.
@@ -39,7 +38,10 @@ Until the integration is listed in the Marketplace, add this repository's URL as
 2. Go to **Settings**, **Devices & services**, **Add integration**, and search for **Appliance Binder**. It asks nothing; one binder is created.
 3. **Appliance Binder** appears in the sidebar. Open it and use **Add appliance**, or add appliances from the integration's page in Settings.
 
-The page lists the appliances by area, as cards with their newest photo or as rows; **Cards** and **Rows** at the top switch between them, and the browser remembers the choice. Open an appliance to see its details, documents, photos and maintenance; the arrow in the header goes back to the list.
+The page lists the appliances by area, as cards with their newest photo or as rows; **Cards** and **Rows** at the top switch between them, and the browser remembers the choice. **Search** in the header filters the list by name, manufacturer, model, model number, serial number, area or category. Open an appliance to see its details, documents, photos and maintenance; the arrow in the header goes back to the list.
+
+<img src="docs/screenshots/phone-light.png#gh-light-mode-only" width="320" alt="The appliance list as rows on a phone, with a task that is overdue shown in the warning colour">
+<img src="docs/screenshots/phone-dark.png#gh-dark-mode-only" width="320" alt="The appliance list as rows on a phone, with a task that is overdue shown in the warning colour">
 
 Only one binder can be added.
 
@@ -62,21 +64,27 @@ Appliances can be added in two places with the same result: **Add appliance** on
 
 **Editing** uses the same form: **Edit** on the appliance's page in the binder, or **Edit appliance** on the integration's page in Settings. Documents and photos are managed on the appliance's page in the binder.
 
+![An appliance's page: details, notes, maintenance tasks, documents and photos](docs/screenshots/appliance-page-light.png#gh-light-mode-only)
+![An appliance's page: details, notes, maintenance tasks, documents and photos](docs/screenshots/appliance-page-dark.png#gh-dark-mode-only)
+
 **Deleting** an appliance removes its device, its entities, its maintenance tasks, its files and its notifications at once, whether you delete it in the binder, on the integration's page in Settings or on the device's own page. The binder's delete dialog lists the files and offers to download them first.
 
 ## Documents and photos
 
 Open an appliance in the binder to upload, view, download and delete its files.
 
-- **Documents** are PDFs, labelled as manual, receipt, warranty, service record or other. They open in the built-in viewer.
-- **Photos** are JPEG, PNG or WebP. In the Companion app, **Take picture** opens the camera. Photos are downscaled to 2048 pixels on the long edge and have location and camera data (EXIF) removed before they are stored. The newest photo is the appliance's image entity.
+- **Documents** are PDFs, labelled as manual, receipt, warranty, service record or other. The name opens the document in the built-in viewer, which has page navigation, zoom, text search, **Open in new tab** and **Download**.
+- **Photos** are JPEG, PNG or WebP. In the Companion app, **Take picture** opens the camera. Photos are downscaled to 2048 pixels on the long edge and have location and camera data (EXIF) removed before they are stored. Tap a photo to see it full size, with its pixel size, and rename, delete or download it from there. The newest photo is the appliance's image entity.
 - **Accepted files** are PDF, JPEG, PNG and WebP, checked by content rather than by name. SVG, HTML and everything else are refused. PDFs can be up to 50 MB and images up to 20 MB or 40 megapixels. iPhone photos arrive as JPEG; iOS converts HEIC when a web page asks for an image.
 - **Rename** a document from its row, where its type (manual, receipt, and so on) can be changed too, or a photo from its viewer. The file itself keeps its generated name on disk; downloads use the new name.
 - **Download** any file from its row, every file of one appliance with **Download all** (a ZIP with an `appliance.json` summary), or the whole binder with **Export binder** at the top of the appliance list (a ZIP with a folder per appliance and a `binder.json` index).
 
+![A manual open in the built-in PDF viewer](docs/screenshots/pdf-viewer-light.png#gh-light-mode-only)
+![A manual open in the built-in PDF viewer](docs/screenshots/pdf-viewer-dark.png#gh-dark-mode-only)
+
 ### Where files are kept
 
-Files are stored under `appliance_binder/` in Home Assistant's media folder (`/media` on Home Assistant OS), under generated names. They are served only to logged-in users, never through the unauthenticated `www` folder. Photos are also visible in the media browser. On Home Assistant OS, the folder is included in a backup when **Media** is selected.
+Files are stored under `appliance_binder/` in Home Assistant's media folder (`/media` on Home Assistant OS), under generated names. They are served only to logged-in users, never through the unauthenticated `www` folder. Photos also appear in Home Assistant's media browser, under those generated names. On Home Assistant OS, the folder is included in a backup when **Media** is selected.
 
 To keep files on a NAS, mount it under **Settings**, **System**, **Storage**, **Network storage** with usage **Media**, then set the integration's **Storage folder** option to a folder on that mount. Changing the folder does not move existing files.
 
@@ -118,7 +126,10 @@ Every appliance device has:
 | Storage used (sensor) | Space taken by the appliance's files, in megabytes. Off by default. |
 | *Task* done (button) | One per maintenance task. Pressing it logs the task as done today. |
 
-The **Appliance Binder** service device has: **Appliances** (count), **Warranties ending within 30 days** (count), **Maintenance due** (count of due tasks, with their names as an attribute), **Storage used** (megabytes, with file counts, bytes per kind and the disk's free space as attributes), the **Maintenance** calendar, which holds one all-day event per due date for every task, named "Appliance: Task", and the **Warranties** calendar, with one all-day event on the day each warranty ends, named "Appliance: warranty ends". They are separate so a calendar card can show either without the other.
+![An appliance's device page in Settings, with its sensors, the task buttons under Controls and the purchase date under Configuration](docs/screenshots/device-page-light.png#gh-light-mode-only)
+![An appliance's device page in Settings, with its sensors, the task buttons under Controls and the purchase date under Configuration](docs/screenshots/device-page-dark.png#gh-dark-mode-only)
+
+The **Appliance Binder** service device has: **Appliances** (count), **Warranties ending within 30 days** (count), **Maintenance due** (count of due tasks, with their names as an attribute), **Storage used** (megabytes, with file counts, bytes per kind and the disk's free space as attributes), the **Maintenance** calendar, which holds one all-day event per due date for every task, named "Appliance: Task", and the **Warranties** calendar, with one all-day event on the day each warranty ends, named "Appliance: warranty ends". They are separate so a calendar card can show either without the other. Each event's location field holds the path of the appliance's page in the binder; the reminder blueprint uses it to open the appliance from the phone.
 
 Nothing is polled. Entities update when something changes in the binder and at midnight, when dates roll over. Storage figures come from the binder's own index of files, not from scanning the disk; the free space is read after each upload and delete.
 
@@ -143,6 +154,9 @@ show_photo: true
 ```
 
 The appliance ID is in the address of the appliance's page in the binder.
+
+![Three Appliance Binder cards on a dashboard, next to an entities card with the binder's sensors and a calendar card showing the maintenance calendar](docs/screenshots/dashboard-card-light.png#gh-light-mode-only)
+![Three Appliance Binder cards on a dashboard, next to an entities card with the binder's sensors and a calendar card showing the maintenance calendar](docs/screenshots/dashboard-card-dark.png#gh-dark-mode-only)
 
 ## Options
 

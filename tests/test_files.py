@@ -145,11 +145,14 @@ def test_build_archive(tmp_path: Path) -> None:
     )
     appliance.files = files
     dst = tmp_path / "out.zip"
-    fs.build_archive(root, appliance, dst)
+    fs.build_archive(root, appliance, dst, area_name="Kitchen")
     with zipfile.ZipFile(dst) as archive:
         names = sorted(archive.namelist())
         assert names == ["Manual-2.pdf", "Manual.pdf", "Receipt.pdf", "appliance.json"]
-        assert b'"name": "Dish/washer"' in archive.read("appliance.json")
+        metadata = archive.read("appliance.json")
+        assert b'"name": "Dish/washer"' in metadata
+        assert b'"area": "Kitchen"' in metadata
+        assert b'"website"' in metadata
     assert fs.archive_name(appliance) == "Dish_washer.zip"
 
 

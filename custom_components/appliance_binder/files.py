@@ -394,12 +394,15 @@ def _unique(name: str, used: set[str]) -> str:
     return candidate
 
 
-def appliance_metadata(appliance: Appliance) -> dict[str, Any]:
+def appliance_metadata(
+    appliance: Appliance, area_name: str | None = None
+) -> dict[str, Any]:
     """Return the details written to appliance.json in archives."""
     return {
         "appliance_id": appliance.appliance_id,
         "name": appliance.name,
         "category": appliance.category,
+        "area": area_name,
         "manufacturer": appliance.manufacturer,
         "model": appliance.model,
         "model_id": appliance.model_id,
@@ -413,16 +416,21 @@ def appliance_metadata(appliance: Appliance) -> dict[str, Any]:
         "warranty_end": appliance.warranty_end.isoformat()
         if appliance.warranty_end
         else None,
+        "website": appliance.website,
         "notes": appliance.notes,
         "files": [],
     }
 
 
 def _write_appliance(
-    archive: zipfile.ZipFile, root: Path, appliance: Appliance, prefix: str
+    archive: zipfile.ZipFile,
+    root: Path,
+    appliance: Appliance,
+    prefix: str,
+    area_name: str | None,
 ) -> dict[str, Any]:
     """Add one appliance's files and appliance.json under `prefix`."""
-    metadata = appliance_metadata(appliance)
+    metadata = appliance_metadata(appliance, area_name)
     used: set[str] = set()
     for stored in appliance.files:
         name = _unique(safe_download_name(stored.original_name, stored.extension), used)
@@ -443,22 +451,38 @@ def _write_appliance(
     return metadata
 
 
-def build_archive(root: Path, appliance: Appliance, dst: Path) -> None:
+def build_archive(
+    root: Path, appliance: Appliance, dst: Path, area_name: str | None = None
+) -> None:
     """Write a ZIP with every file of an appliance plus appliance.json. Blocking."""
     with zipfile.ZipFile(dst, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        _write_appliance(archive, root, appliance, "")
+        _write_appliance(archive, root, appliance, "", area_name)
 
 
 def build_export(
-    root: Path, appliances: list[Appliance], dst: Path, exported_at: str
+    root: Path,
+    appliances: list[Appliance],
+    dst: Path,
+    exported_at: str,
+    area_names: dict[str, str | None] | None = None,
 ) -> None:
-    """Write a ZIP with a folder per appliance plus binder.json. Blocking."""
+    """Write a ZIP with a folder per appliance plus binder.json. Blocking.
+
+    `area_names` maps appliance ids to area names, resolved by the caller.
+    """
     used: set[str] = set()
+    names = area_names or {}
     index: dict[str, Any] = {"exported_at": exported_at, "appliances": []}
     with zipfile.ZipFile(dst, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for appliance in sorted(appliances, key=lambda a: a.name.lower()):
             folder = _unique(safe_folder_name(appliance.name), used)
-            metadata = _write_appliance(archive, root, appliance, f"{folder}/")
+            metadata = _write_appliance(
+                archive,
+                root,
+                appliance,
+                f"{folder}/",
+                names.get(appliance.appliance_id),
+            )
             index["appliances"].append({"folder": folder, **metadata})
         archive.writestr("binder.json", json.dumps(index, indent=2))
 

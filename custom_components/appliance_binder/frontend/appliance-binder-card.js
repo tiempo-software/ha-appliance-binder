@@ -632,8 +632,12 @@ var dt = "/appliance-binder", en = 3e5, tn = 6e4, nn = (e) => e.warranty_days_le
     ha-card {
       cursor: pointer;
       overflow: hidden;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
     }
     .row {
+      flex: 1;
       display: flex;
       align-items: stretch;
       min-height: 88px;
@@ -684,10 +688,10 @@ var dt = "/appliance-binder", en = 3e5, tn = 6e4, nn = (e) => e.warranty_days_le
 	}
 	getGridOptions() {
 		return {
-			columns: 6,
-			rows: 2,
-			min_columns: 4,
-			min_rows: 2
+			columns: 12,
+			rows: 3,
+			min_columns: 6,
+			min_rows: 3
 		};
 	}
 	connectedCallback() {
