@@ -3,23 +3,31 @@
 from pathlib import Path
 
 from freezegun.api import FrozenDateTimeFactory
+from homeassistant.auth.const import GROUP_ID_USER
 from homeassistant.components.date import DOMAIN as DATE_DOMAIN, SERVICE_SET_VALUE
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import ATTR_ENTITY_ID, STATE_OFF, STATE_ON, STATE_UNKNOWN
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import (
     area_registry as ar,
     device_registry as dr,
     entity_registry as er,
 )
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
+import pytest
+from pytest_homeassistant.common import (
+    MockConfigEntry,
+    MockUser,
+    async_fire_time_changed,
+)
 from pytest_homeassistant.typing import ClientSessionGenerator
 
 from custom_components.appliance_binder import files as fs
 from custom_components.appliance_binder.const import (
     CONF_PURCHASE_DATE,
     DOMAIN,
+    OPT_ADMIN_ONLY_WRITES,
     OPT_STORAGE_DIR,
     STORAGE_SUBDIR,
 )
@@ -116,6 +124,46 @@ async def test_area_suggested_from_form(
     furnace = get_device(hass, config_entry, FURNACE_ID)
     assert furnace is not None
     assert furnace.area_id == "basement"
+
+
+async def test_set_purchase_date_respects_admin_only_option(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    hass_admin_user: MockUser,
+) -> None:
+    # A normal (non-admin) user: Home Assistant itself lets them call entity
+    # services, so the option has to be enforced by the entity.
+    user = MockUser(groups=[hass.auth._store._groups[GROUP_ID_USER]]).add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        setup_entry, options={OPT_ADMIN_ONLY_WRITES: True}
+    )
+    await hass.async_block_till_done()
+    call = {ATTR_ENTITY_ID: "date.furnace_purchase_date", "date": "2021-01-01"}
+
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DATE_DOMAIN,
+            SERVICE_SET_VALUE,
+            call,
+            blocking=True,
+            context=Context(user_id=user.id),
+        )
+    assert (
+        setup_entry.subentries["sub_furnace"].data.get(CONF_PURCHASE_DATE)
+        != "2021-01-01"
+    )
+
+    await hass.services.async_call(
+        DATE_DOMAIN,
+        SERVICE_SET_VALUE,
+        call,
+        blocking=True,
+        context=Context(user_id=hass_admin_user.id),
+    )
+    await hass.async_block_till_done()
+    assert (
+        setup_entry.subentries["sub_furnace"].data[CONF_PURCHASE_DATE] == "2021-01-01"
+    )
 
 
 async def test_set_purchase_date(

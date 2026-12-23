@@ -10,11 +10,12 @@ from collections.abc import Callable, Iterator
 import hashlib
 import io
 import json
+import logging
 import os
 from pathlib import Path
 import re
 import shutil
-import tempfile
+import time
 from typing import Any
 import unicodedata
 import uuid
@@ -27,11 +28,15 @@ from .const import (
     DOMAIN,
     IMAGE_JPEG_QUALITY,
     IMAGE_MAX_EDGE,
+    IMAGE_MAX_PIXELS,
     MAX_IMAGE_BYTES,
     MAX_PDF_BYTES,
     STORAGE_SUBDIR,
+    TEMP_MAX_AGE,
 )
 from .models import Appliance, StoredFile, utcnow_iso
+
+_LOGGER = logging.getLogger(__name__)
 
 TMP_DIRNAME = ".tmp"
 SNIFF_BYTES = 32
@@ -42,7 +47,6 @@ _PDF = ("application/pdf", "pdf", "document")
 _JPEG = ("image/jpeg", "jpg", "photo")
 _PNG = ("image/png", "png", "photo")
 _WEBP = ("image/webp", "webp", "photo")
-_HEIC = ("image/heic", "heic", "photo")
 
 MAX_BYTES_BY_KIND = {"document": MAX_PDF_BYTES, "photo": MAX_IMAGE_BYTES}
 
@@ -86,10 +90,12 @@ def default_root(hass: HomeAssistant) -> Path:
 
 
 def allowed_parents(hass: HomeAssistant) -> list[Path]:
-    """Directories a custom storage root may live under."""
-    parents = [Path(p) for p in hass.config.media_dirs.values()]
-    parents.append(Path(hass.config.path()))
-    return parents
+    """Directories a custom storage root may live under: the media directories.
+
+    The configuration directory is deliberately not allowed: it holds www/,
+    which Home Assistant serves without authentication, and .storage/.
+    """
+    return [Path(p) for p in hass.config.media_dirs.values()]
 
 
 def validate_storage_dir(hass: HomeAssistant, value: str) -> Path:
@@ -104,7 +110,7 @@ def validate_storage_dir(hass: HomeAssistant, value: str) -> Path:
         except ValueError:
             continue
         return resolved
-    raise InvalidStorageDirError(f"{value} is outside the media and config directories")
+    raise InvalidStorageDirError(f"{value} is outside the media directories")
 
 
 def resolve_root(hass: HomeAssistant, options: dict[str, Any] | Any) -> Path:
@@ -158,17 +164,8 @@ def sniff(header: bytes) -> tuple[str, str, str] | None:
         return _PNG
     if header[:4] == b"RIFF" and header[8:12] == b"WEBP":
         return _WEBP
-    if header[4:8] == b"ftyp" and header[8:12] in (
-        b"heic",
-        b"heix",
-        b"hevc",
-        b"hevx",
-        b"heim",
-        b"heis",
-        b"mif1",
-        b"msf1",
-    ):
-        return _HEIC
+    # HEIC is not accepted: browsers on iOS convert to JPEG when a page asks
+    # for image/*, and the decoder would be a native dependency on every host.
     return None
 
 
@@ -220,32 +217,39 @@ def _process_image(
 ) -> tuple[str, str, int, int]:
     """Re-encode an image: apply EXIF orientation, drop metadata, downscale.
 
-    Returns (content type, extension, width, height). Blocking.
+    Returns (content type, extension, width, height). Blocking. The declared
+    size is checked before any pixel is decoded, so a small file claiming a
+    huge canvas cannot exhaust memory.
     """
-    from PIL import Image, ImageOps  # noqa: PLC0415
+    from PIL import Image, ImageOps, UnidentifiedImageError  # noqa: PLC0415
 
-    if content_type == "image/heic":
-        try:
-            from pillow_heif import register_heif_opener  # noqa: PLC0415
-        except ImportError as err:
-            raise UnsupportedFileTypeError("HEIC support is not installed") from err
-        register_heif_opener()
-
-    with Image.open(src) as opened:
-        image: Image.Image = ImageOps.exif_transpose(opened) or opened
-        image.thumbnail((IMAGE_MAX_EDGE, IMAGE_MAX_EDGE))
-        has_alpha = image.mode in ("RGBA", "LA") or (
-            image.mode == "P" and "transparency" in image.info
-        )
-        if has_alpha:
-            clean = Image.new("RGBA", image.size)
-            clean.paste(image.convert("RGBA"))
-            clean.save(dst, format="PNG", optimize=True)
-            return "image/png", "png", clean.width, clean.height
-        clean = Image.new("RGB", image.size)
-        clean.paste(image.convert("RGB"))
-        clean.save(dst, format="JPEG", quality=IMAGE_JPEG_QUALITY, optimize=True)
-        return "image/jpeg", "jpg", clean.width, clean.height
+    try:
+        with Image.open(src) as opened:
+            if opened.width * opened.height > IMAGE_MAX_PIXELS:
+                raise UploadTooLargeError(
+                    f"{opened.width}x{opened.height} exceeds {IMAGE_MAX_PIXELS} pixels"
+                )
+            # Let JPEG decode at a reduced size straight away.
+            opened.draft(opened.mode, (IMAGE_MAX_EDGE * 2, IMAGE_MAX_EDGE * 2))
+            image: Image.Image = ImageOps.exif_transpose(opened) or opened
+            image.thumbnail((IMAGE_MAX_EDGE, IMAGE_MAX_EDGE))
+            has_alpha = image.mode in ("RGBA", "LA") or (
+                image.mode == "P" and "transparency" in image.info
+            )
+            if has_alpha:
+                clean = Image.new("RGBA", image.size)
+                clean.paste(image.convert("RGBA"))
+                clean.save(dst, format="PNG", optimize=True)
+                return "image/png", "png", clean.width, clean.height
+            clean = Image.new("RGB", image.size)
+            clean.paste(image.convert("RGB"))
+            clean.save(dst, format="JPEG", quality=IMAGE_JPEG_QUALITY, optimize=True)
+            return "image/jpeg", "jpg", clean.width, clean.height
+    except Image.DecompressionBombError as err:
+        raise UploadTooLargeError(str(err)) from err
+    except (UnidentifiedImageError, OSError, ValueError) as err:
+        # Truncated or malformed image data. Pillow raises OSError for both.
+        raise UnsupportedFileTypeError(f"image could not be decoded: {err}") from err
 
 
 def ingest_file(
@@ -303,6 +307,28 @@ def ingest_file(
         width=width,
         height=height,
     )
+
+
+def sweep_temp(
+    root: Path, max_age_seconds: float = TEMP_MAX_AGE.total_seconds()
+) -> int:
+    """Remove leftovers of interrupted uploads from the scratch folder. Blocking.
+
+    Returns the number of files removed.
+    """
+    tmp_dir = root / TMP_DIRNAME
+    if not tmp_dir.is_dir():
+        return 0
+    cutoff = time.time() - max_age_seconds
+    removed = 0
+    for entry in tmp_dir.iterdir():
+        try:
+            if entry.is_file() and entry.stat().st_mtime < cutoff:
+                entry.unlink()
+                removed += 1
+        except OSError:
+            continue
+    return removed
 
 
 def new_temp_path(root: Path) -> Path:
@@ -405,11 +431,15 @@ def iter_file_chunks(path: Path) -> Iterator[bytes]:
             yield chunk
 
 
-def temp_archive_path() -> Path:
-    """Return a temp path for building an archive."""
-    handle, name = tempfile.mkstemp(prefix="appliance_binder_", suffix=".zip")
-    os.close(handle)
-    return Path(name)
+def temp_archive_path(root: Path) -> Path:
+    """Return a temp path for building an archive, inside the storage root.
+
+    The system temp folder is small on Home Assistant OS; the media folder is
+    where the space is.
+    """
+    tmp_dir = root / TMP_DIRNAME
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    return tmp_dir / f"archive-{uuid.uuid4().hex}.zip"
 
 
 # ---------------------------------------------------------------------------

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+import logging
 from pathlib import Path
 import shutil
 from typing import Any
@@ -26,6 +27,8 @@ from .const import (
 )
 from .models import Appliance, StoredFile
 from .store import FileStore
+
+_LOGGER = logging.getLogger(__name__)
 
 type ApplianceBinderConfigEntry = ConfigEntry[BinderRuntime]
 
@@ -131,6 +134,20 @@ class BinderRuntime:
         await self.store.async_add(stored)
         self.refresh()
         self.notify(hass, stored.appliance_id)
+        _LOGGER.info(
+            "Stored %s %s (%d bytes) for appliance %s",
+            stored.kind,
+            stored.file_id,
+            stored.size,
+            self._name_for(stored.appliance_id),
+        )
+        _LOGGER.debug(
+            "File %s was uploaded as %r", stored.file_id, stored.original_name
+        )
+
+    def _name_for(self, appliance_id: str) -> str:
+        appliance = self.appliance(appliance_id)
+        return appliance.name if appliance else appliance_id
 
     async def async_delete_file(
         self, hass: HomeAssistant, file_id: str
@@ -142,6 +159,12 @@ class BinderRuntime:
         await hass.async_add_executor_job(fs.delete_file, self.root, stored)
         self.refresh()
         self.notify(hass, stored.appliance_id)
+        _LOGGER.info(
+            "Deleted %s %s from appliance %s",
+            stored.kind,
+            stored.file_id,
+            self._name_for(stored.appliance_id),
+        )
         return stored
 
     async def async_remove_orphans(self, hass: HomeAssistant) -> None:
@@ -152,13 +175,24 @@ class BinderRuntime:
             if CONF_APPLIANCE_ID in subentry.data
         }
         for appliance_id in self.store.appliance_ids() - known:
+            count = len(self.store.files_for(appliance_id))
             await self.store.async_remove_appliance(appliance_id)
             await hass.async_add_executor_job(
                 fs.delete_appliance_dir, self.root, appliance_id
             )
+            _LOGGER.warning(
+                "Removed %d file(s) of appliance %s, which no longer exists",
+                count,
+                appliance_id,
+            )
 
     async def async_delete_everything(self, hass: HomeAssistant) -> None:
         """Remove every file and the index. Used when the entry is removed."""
+        _LOGGER.info(
+            "Removing %d file(s) under %s because the integration was removed",
+            len(self.store.files),
+            self.root,
+        )
         for appliance_id in list(self.store.appliance_ids()):
             await hass.async_add_executor_job(
                 fs.delete_appliance_dir, self.root, appliance_id

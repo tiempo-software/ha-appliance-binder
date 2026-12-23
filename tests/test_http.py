@@ -169,8 +169,9 @@ async def test_upload_too_large_is_stopped_while_streaming(
 ) -> None:
     from custom_components.appliance_binder import http as http_module  # noqa: PLC0415
 
-    monkeypatch.setattr(http_module, "MAX_PDF_BYTES", 100)
-    monkeypatch.setattr(http_module, "MAX_IMAGE_BYTES", 100)
+    monkeypatch.setattr(
+        http_module.fs, "MAX_BYTES_BY_KIND", {"document": 100, "photo": 100}
+    )
     client = await hass_client()
     response = await client.post(
         API_UPLOAD_PATH, data=_form(DISHWASHER_ID, "big.pdf", MINIMAL_PDF + b"0" * 500)
@@ -247,3 +248,96 @@ async def test_archive(
 
     response = await client.get(f"{API_ARCHIVE_PATH}/nope/archive")
     assert response.status == HTTPStatus.NOT_FOUND
+
+
+async def test_upload_rejects_second_file_part_and_cleans_up(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    hass_client: ClientSessionGenerator,
+) -> None:
+    form = _form(DISHWASHER_ID, "a.pdf", MINIMAL_PDF)
+    form.add_field("file", io.BytesIO(MINIMAL_PDF), filename="b.pdf")
+    client = await hass_client()
+    response = await client.post(API_UPLOAD_PATH, data=form)
+    assert response.status == HTTPStatus.BAD_REQUEST
+    assert list((setup_entry.runtime_data.root / fs.TMP_DIRNAME).iterdir()) == []
+
+
+async def test_upload_unsupported_type_is_refused_while_streaming(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    hass_client: ClientSessionGenerator,
+) -> None:
+    client = await hass_client()
+    response = await client.post(
+        API_UPLOAD_PATH, data=_form(DISHWASHER_ID, "x.pdf", b"<html>" + b"x" * 4096)
+    )
+    assert response.status == HTTPStatus.UNSUPPORTED_MEDIA_TYPE
+    assert list((setup_entry.runtime_data.root / fs.TMP_DIRNAME).iterdir()) == []
+
+
+async def test_upload_image_limit_applies_to_images(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    hass_client: ClientSessionGenerator,
+    jpeg_bytes: bytes,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An image is cut off at the image limit, not the larger PDF limit."""
+    monkeypatch.setattr(fs, "MAX_BYTES_BY_KIND", {"document": 10_000_000, "photo": 100})
+    client = await hass_client()
+    response = await client.post(
+        API_UPLOAD_PATH, data=_form(DISHWASHER_ID, "p.jpg", jpeg_bytes + b"\0" * 500)
+    )
+    assert response.status == HTTPStatus.REQUEST_ENTITY_TOO_LARGE
+    assert list((setup_entry.runtime_data.root / fs.TMP_DIRNAME).iterdir()) == []
+
+
+async def test_upload_refuses_decompression_bomb(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    hass_client: ClientSessionGenerator,
+) -> None:
+    """A small PNG that declares a huge canvas is refused before decoding."""
+    from PIL import Image  # noqa: PLC0415
+
+    bomb = io.BytesIO()
+    Image.new("1", (12_000, 12_000)).save(bomb, "PNG", optimize=True)
+    assert bomb.tell() < 200_000
+    client = await hass_client()
+    response = await client.post(
+        API_UPLOAD_PATH, data=_form(DISHWASHER_ID, "bomb.png", bomb.getvalue())
+    )
+    assert response.status == HTTPStatus.REQUEST_ENTITY_TOO_LARGE
+    assert list((setup_entry.runtime_data.root / fs.TMP_DIRNAME).iterdir()) == []
+
+
+async def test_upload_truncated_image_is_unsupported(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    hass_client: ClientSessionGenerator,
+    jpeg_bytes: bytes,
+) -> None:
+    client = await hass_client()
+    response = await client.post(
+        API_UPLOAD_PATH, data=_form(DISHWASHER_ID, "cut.jpg", jpeg_bytes[:200])
+    )
+    assert response.status == HTTPStatus.UNSUPPORTED_MEDIA_TYPE
+    assert list((setup_entry.runtime_data.root / fs.TMP_DIRNAME).iterdir()) == []
+
+
+async def test_archive_is_built_in_storage_root_and_removed(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    hass_client: ClientSessionGenerator,
+) -> None:
+    client = await hass_client()
+    response = await client.post(
+        API_UPLOAD_PATH, data=_form(DISHWASHER_ID, "m.pdf", MINIMAL_PDF)
+    )
+    assert response.status == HTTPStatus.CREATED
+    response = await client.get(f"{API_ARCHIVE_PATH}/{DISHWASHER_ID}/archive")
+    assert response.status == HTTPStatus.OK
+    assert zipfile.ZipFile(io.BytesIO(await response.read())).namelist()
+    tmp = setup_entry.runtime_data.root / fs.TMP_DIRNAME
+    assert not list(tmp.glob("archive-*"))

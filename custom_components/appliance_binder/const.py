@@ -80,6 +80,10 @@ SIGNED_URL_LIFETIME: Final = timedelta(minutes=30)
 MAX_PDF_BYTES: Final = 50 * 1024 * 1024
 MAX_IMAGE_BYTES: Final = 20 * 1024 * 1024
 IMAGE_MAX_EDGE: Final = 2048
+# Declared pixel count above which an image is refused before decoding.
+IMAGE_MAX_PIXELS: Final = 40_000_000
+# Upload temp files older than this are removed at setup.
+TEMP_MAX_AGE: Final = timedelta(hours=1)
 IMAGE_JPEG_QUALITY: Final = 85
 
 WARRANTY_EXPIRING_SOON_DAYS: Final = 30

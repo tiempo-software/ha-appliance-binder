@@ -60,7 +60,6 @@ export interface Appliance {
 
 export interface BinderConfig {
   can_write: boolean;
-  storage_root: string;
   is_default_root: boolean;
   entry_id: string;
 }

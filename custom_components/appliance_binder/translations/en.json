@@ -22,7 +22,7 @@
       }
     },
     "error": {
-      "invalid_storage_dir": "The folder must be inside a media directory or the configuration directory.",
+      "invalid_storage_dir": "The folder must be inside a media directory.",
       "storage_dir_missing": "That folder does not exist."
     }
   },
@@ -91,7 +91,7 @@
       },
       "error": {
         "warranty_end_before_purchase": "The warranty end date is before the purchase date.",
-        "unsupported_file_type": "Only PDF, JPEG, PNG, WebP and HEIC files are accepted.",
+        "unsupported_file_type": "Only PDF, JPEG, PNG and WebP files are accepted.",
         "file_too_large": "The file is too large. PDFs up to 50 MB, images up to 20 MB.",
         "upload_missing": "The upload expired. Choose the file again."
       },
@@ -161,13 +161,16 @@
   },
   "exceptions": {
     "unsupported_file_type": {
-      "message": "Only PDF, JPEG, PNG, WebP and HEIC files are accepted."
+      "message": "Only PDF, JPEG, PNG and WebP files are accepted."
     },
     "file_too_large": {
       "message": "The file is too large. PDFs up to 50 MB, images up to 20 MB."
     },
     "invalid_storage_dir": {
-      "message": "The storage folder must be inside a media directory or the configuration directory."
+      "message": "The storage folder must be inside a media directory."
+    },
+    "not_allowed": {
+      "message": "Only administrators can change appliances on this Home Assistant."
     },
     "storage_unavailable": {
       "message": "The storage folder {path} is not available. If it is a network share, check that it is mounted."

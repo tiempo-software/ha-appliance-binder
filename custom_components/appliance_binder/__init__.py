@@ -85,11 +85,16 @@ async def async_setup_entry(
             partial(fs.ensure_root, root, create=is_default_root)
         )
     except fs.StorageUnavailableError as err:
+        _LOGGER.warning("Storage folder %s is not available; will retry", root)
         raise ConfigEntryNotReady(
             translation_domain=DOMAIN,
             translation_key="storage_unavailable",
             translation_placeholders={"path": str(root)},
         ) from err
+
+    swept = await hass.async_add_executor_job(fs.sweep_temp, root)
+    if swept:
+        _LOGGER.info("Removed %d leftover upload temp file(s)", swept)
 
     store = FileStore(hass, entry.entry_id)
     await store.async_load()
@@ -100,6 +105,13 @@ async def async_setup_entry(
     entry.runtime_data = runtime
     await runtime.async_remove_orphans(hass)
     runtime.refresh()
+    _LOGGER.debug(
+        "Storing files in %s (%s) with %d appliance(s) and %d file(s)",
+        root,
+        "default location" if is_default_root else "custom location",
+        len(runtime.appliances),
+        len(store.files),
+    )
 
     _register_devices(hass, entry, runtime)
     await _async_register_panel(hass, entry)

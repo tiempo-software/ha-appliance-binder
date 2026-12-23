@@ -7,9 +7,10 @@ from datetime import date
 from homeassistant.components.date import DateEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import CONF_PURCHASE_DATE, SUBENTRY_TYPE_APPLIANCE
+from .const import CONF_PURCHASE_DATE, DOMAIN, SUBENTRY_TYPE_APPLIANCE
 from .entity import ApplianceEntity
 from .models import Appliance
 from .runtime import ApplianceBinderConfigEntry, BinderRuntime
@@ -49,7 +50,19 @@ class PurchaseDateEntity(ApplianceEntity, DateEntity):
         return self.appliance.purchase_date
 
     async def async_set_value(self, value: date) -> None:
-        """Store the new date in the subentry."""
+        """Store the new date in the subentry.
+
+        Honours the admin-only option: entity services are open to every user
+        by default, so the check has to happen here. A call without a user
+        comes from an automation or script and is allowed.
+        """
+        user_id = self._context.user_id if self._context else None
+        if user_id:
+            user = await self.hass.auth.async_get_user(user_id)
+            if not self._runtime.can_write(user):
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN, translation_key="not_allowed"
+                )
         subentry = self._runtime.subentry_for(self._appliance.appliance_id)
         if subentry is None:
             return

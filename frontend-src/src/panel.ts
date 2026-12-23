@@ -12,6 +12,10 @@ import {
 import "./pdf-viewer";
 import type { Appliance, BinderConfig, HomeAssistant, PanelInfo, Route, StoredFile } from "./types";
 
+// Re-sign a URL this long before it expires, and check this often.
+const SIGNED_URL_MARGIN_MS = 60_000;
+const RESIGN_INTERVAL_MS = 5 * 60_000;
+
 const DOCUMENT_TYPES: Record<string, string> = {
   manual: "Manual",
   receipt: "Receipt",
@@ -44,7 +48,8 @@ export class ApplianceBinderPanel extends LitElement {
   @state() private _selectedId: string | null = null;
   @state() private _search = "";
   @state() private _viewer: { file: StoredFile; url: string; downloadUrl: string } | null = null;
-  @state() private _photoUrls = new Map<string, string>();
+  private _resignTimer = 0;
+  @state() private _photoUrls = new Map<string, { url: string; expires: number }>();
   @state() private _busy = "";
   @state() private _error = "";
   @state() private _uploadType = "manual";
@@ -352,6 +357,8 @@ export class ApplianceBinderPanel extends LitElement {
   connectedCallback(): void {
     super.connectedCallback();
     this.toggleAttribute("narrow", this.narrow);
+    // Signed URLs expire; a panel left open on a tablet must not show broken photos.
+    this._resignTimer = window.setInterval(() => void this._loadThumbnails(), RESIGN_INTERVAL_MS);
   }
 
   disconnectedCallback(): void {
@@ -359,6 +366,7 @@ export class ApplianceBinderPanel extends LitElement {
     void this._unsubscribe?.then((unsub) => unsub());
     this._unsubscribe = undefined;
     this._loaded = false;
+    window.clearInterval(this._resignTimer);
   }
 
   protected willUpdate(changed: Map<string, unknown>): void {
@@ -386,15 +394,17 @@ export class ApplianceBinderPanel extends LitElement {
     }
   }
 
+  /** Sign (or re-sign) the thumbnail URLs of the selected appliance's photos. */
   private async _loadThumbnails(): Promise<void> {
     const selected = this._selected;
     if (!selected) return;
     const urls = new Map(this._photoUrls);
+    const now = Date.now();
     for (const photo of selected.files.filter((f) => f.kind === "photo")) {
-      if (!urls.has(photo.file_id)) {
-        const { url } = await signFile(this.hass, photo.file_id);
-        urls.set(photo.file_id, this.hass.hassUrl(url));
-      }
+      const current = urls.get(photo.file_id);
+      if (current && current.expires > now + SIGNED_URL_MARGIN_MS) continue;
+      const { url, expires_in } = await signFile(this.hass, photo.file_id);
+      urls.set(photo.file_id, { url: this.hass.hassUrl(url), expires: now + expires_in * 1000 });
     }
     this._photoUrls = urls;
   }
@@ -624,7 +634,7 @@ export class ApplianceBinderPanel extends LitElement {
                 (f) => html`
                   <div class="photo">
                     ${this._photoUrls.has(f.file_id)
-                      ? html`<img src=${this._photoUrls.get(f.file_id)!} alt=${f.original_name} loading="lazy" @click=${() => this._open(f)} />`
+                      ? html`<img src=${this._photoUrls.get(f.file_id)!.url} alt=${f.original_name} loading="lazy" @click=${() => this._open(f)} />`
                       : nothing}
                     ${canWrite ? html`<button @click=${() => this._delete(f)}>Delete</button>` : nothing}
                   </div>

@@ -47,7 +47,7 @@ To remove it, download anything you want to keep (Export binder), then delete th
 ## Security
 
 - Any logged-in Home Assistant user can view, download, add, edit, upload and delete. An option restricts writes to admins. Deleting is immediate, so the delete dialog lists the files and offers a download first.
-- Uploads are checked by content (magic bytes), not file extension. Accepted: PDF, JPEG, PNG, WebP, HEIC. Refused: SVG, HTML and everything else. Size limits apply during the upload.
+- Uploads are checked by content (magic bytes), not file extension. Accepted: PDF, JPEG, PNG, WebP. Refused: SVG, HTML and everything else. Size limits apply during the upload, and images are refused by declared pixel count before they are decoded. iPhone photos arrive as JPEG: iOS converts HEIC when a web page asks for images.
 - Files are stored under generated names. The original filename is kept as metadata only and never used as a path.
 - Files are served with `nosniff` and a sandboxing Content-Security-Policy, and never from the unauthenticated `www` folder.
 - Photos have EXIF data removed before storage.

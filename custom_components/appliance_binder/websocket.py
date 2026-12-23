@@ -29,7 +29,6 @@ def ws_config(
         msg["id"],
         {
             "can_write": runtime.can_write(connection.user),
-            "storage_root": str(runtime.root),
             "is_default_root": runtime.is_default_root,
             "entry_id": runtime.entry.entry_id,
         },

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Appliance Binder: a ring binder whose page carries a plug outline. -->
+  <!-- Binder cover -->
+  <rect x="56" y="36" width="152" height="184" rx="18" fill="#03a9f4"/>
+  <!-- Page edge -->
+  <rect x="80" y="54" width="116" height="148" rx="10" fill="#ffffff"/>
+  <!-- Binder rings -->
+  <g fill="none" stroke="#1c2b36" stroke-width="10" stroke-linecap="round">
+    <path d="M48 84 h32"/>
+    <path d="M48 128 h32"/>
+    <path d="M48 172 h32"/>
+  </g>
+  <g fill="#ffffff" stroke="#1c2b36" stroke-width="6">
+    <circle cx="48" cy="84" r="12"/>
+    <circle cx="48" cy="128" r="12"/>
+    <circle cx="48" cy="172" r="12"/>
+  </g>
+  <!-- Plug on the page -->
+  <g fill="none" stroke="#1c2b36" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M120 86 v26"/>
+    <path d="M156 86 v26"/>
+    <path d="M104 112 h68 v18 a34 34 0 0 1 -68 0 z"/>
+    <path d="M138 164 v24"/>
+  </g>
+</svg>

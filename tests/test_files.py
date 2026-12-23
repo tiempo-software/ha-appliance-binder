@@ -19,7 +19,6 @@ from .conftest import MINIMAL_PDF
         (b"\xff\xd8\xff\xe0" + b"\0" * 20, "image/jpeg"),
         (b"\x89PNG\r\n\x1a\n" + b"\0" * 20, "image/png"),
         (b"RIFF\0\0\0\0WEBPVP8 " + b"\0" * 10, "image/webp"),
-        (b"\0\0\0\x18ftypheic" + b"\0" * 20, "image/heic"),
     ],
 )
 def test_sniff_known(header: bytes, expected: str) -> None:
@@ -177,3 +176,53 @@ def test_ensure_root_custom_missing(tmp_path: Path) -> None:
 def test_appliance_dir_rejects_bad_ids(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="invalid appliance id"):
         fs.appliance_dir(tmp_path, "../etc")
+
+
+def test_validate_storage_dir_rejects_config_dir(hass, tmp_path: Path) -> None:
+    """The config directory holds www/, which is served without auth."""
+    www = Path(hass.config.path("www")) / "binder"
+    with pytest.raises(fs.InvalidStorageDirError):
+        fs.validate_storage_dir(hass, str(www))
+    with pytest.raises(fs.InvalidStorageDirError):
+        fs.validate_storage_dir(hass, hass.config.path(".storage"))
+
+
+def test_sweep_temp_removes_only_old_files(tmp_path: Path) -> None:
+    import os  # noqa: PLC0415
+    import time  # noqa: PLC0415
+
+    root = tmp_path / "root"
+    tmp = root / fs.TMP_DIRNAME
+    tmp.mkdir(parents=True)
+    old = tmp / "upload-old"
+    old.write_bytes(b"x")
+    stale = time.time() - 2 * 3600
+    os.utime(old, (stale, stale))
+    fresh = tmp / "upload-fresh"
+    fresh.write_bytes(b"y")
+
+    assert fs.sweep_temp(root) == 1
+    assert not old.exists()
+    assert fresh.exists()
+    assert fs.sweep_temp(tmp_path / "missing") == 0
+
+
+def test_stored_file_from_dict_ignores_unknown_keys() -> None:
+    from custom_components.appliance_binder.models import StoredFile  # noqa: PLC0415
+
+    data = {
+        "file_id": "a" * 32,
+        "appliance_id": "01JFAKEAPPLIANCE0000000001",
+        "kind": "document",
+        "document_type": "manual",
+        "original_name": "m.pdf",
+        "content_type": "application/pdf",
+        "extension": "pdf",
+        "size": 1,
+        "sha256": "0" * 64,
+        "uploaded_at": "2026-12-22T00:00:00+00:00",
+        "added_in_a_later_version": True,
+    }
+    stored = StoredFile.from_dict(data)
+    assert stored.file_id == "a" * 32
+    assert stored.width is None

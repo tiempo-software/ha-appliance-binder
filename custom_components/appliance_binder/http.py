@@ -7,15 +7,17 @@ header.
 
 from __future__ import annotations
 
+import asyncio
 from http import HTTPStatus
 import logging
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from aiohttp import BodyPartReader, web
+from aiohttp import BodyPartReader, ClientPayloadError, web
 from aiohttp.hdrs import CONTENT_DISPOSITION, CONTENT_TYPE
 from homeassistant.components.http import KEY_HASS, KEY_HASS_USER
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.http import HomeAssistantView
 
 from . import files as fs
@@ -25,14 +27,25 @@ from .const import (
     API_UPLOAD_PATH,
     DOCUMENT_TYPES,
     DOMAIN,
-    MAX_IMAGE_BYTES,
-    MAX_PDF_BYTES,
 )
 from .runtime import BinderRuntime, get_runtime
 
 _LOGGER = logging.getLogger(__name__)
 
 _STREAM_CHUNK = 1024 * 1024
+_UNSUPPORTED_MESSAGE = "Only PDF, JPEG, PNG and WebP files are accepted"
+# Archives are built one at a time per process: each one can be large.
+_ARCHIVE_SLOTS = asyncio.Semaphore(1)
+
+
+class _BadUploadError(Exception):
+    """The multipart body is not what the panel sends."""
+
+
+def _reject_second_file(temp_path: Path | None) -> None:
+    if temp_path is not None:
+        raise _BadUploadError("Only one file per request")
+
 
 _FILE_HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -93,7 +106,11 @@ class UploadView(HomeAssistantView):
         """Store the uploaded file for an appliance."""
         hass = request.app[KEY_HASS]
         runtime = _runtime_or_503(request)
-        if not runtime.can_write(request.get(KEY_HASS_USER)):
+        user = request.get(KEY_HASS_USER)
+        if not runtime.can_write(user):
+            _LOGGER.warning(
+                "Upload refused: user %s may not write", getattr(user, "id", None)
+            )
             return self.json_message("Not allowed to upload", HTTPStatus.FORBIDDEN)
 
         try:
@@ -101,35 +118,66 @@ class UploadView(HomeAssistantView):
                 hass, request, runtime
             )
         except fs.UploadTooLargeError:
+            _LOGGER.warning("Upload refused: larger than the limit")
             return self.json_message(
                 "File is too large", HTTPStatus.REQUEST_ENTITY_TOO_LARGE
             )
+        except fs.UnsupportedFileTypeError:
+            _LOGGER.warning("Upload refused: unsupported file type")
+            return self.json_message(
+                _UNSUPPORTED_MESSAGE, HTTPStatus.UNSUPPORTED_MEDIA_TYPE
+            )
+        except _BadUploadError as err:
+            return self.json_message(str(err), HTTPStatus.BAD_REQUEST)
 
         appliance_id = fields.get("appliance_id", "")
         appliance = runtime.appliance(appliance_id)
         if appliance is None or temp_path is None:
-            if temp_path is not None:
-                await hass.async_add_executor_job(temp_path.unlink, True)
+            await self._discard(hass, temp_path)
             return self.json_message(
                 "appliance_id and file are required", HTTPStatus.BAD_REQUEST
             )
         document_type = fields.get("document_type") or "other"
         if document_type not in DOCUMENT_TYPES:
             document_type = "other"
+        return await self._store(
+            hass,
+            runtime,
+            appliance,
+            temp_path,
+            original_name=original_name,
+            document_type=document_type,
+        )
 
+    async def _store(
+        self,
+        hass: Any,
+        runtime: BinderRuntime,
+        appliance: Any,
+        temp_path: Path,
+        *,
+        original_name: str,
+        document_type: str,
+    ) -> web.Response:
+        """Move the streamed file into storage and answer the client."""
+        appliance_id = appliance.appliance_id
         try:
             stored = await runtime.async_ingest_path(
                 hass, appliance_id, temp_path, original_name, document_type
             )
-        except fs.UnsupportedFileTypeError:
+        except fs.UnsupportedFileTypeError as err:
+            _LOGGER.warning("Upload refused for %s: %s", appliance.name, err)
             return self.json_message(
-                "Only PDF, JPEG, PNG, WebP and HEIC files are accepted",
-                HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+                _UNSUPPORTED_MESSAGE, HTTPStatus.UNSUPPORTED_MEDIA_TYPE
             )
-        except fs.UploadTooLargeError:
+        except fs.UploadTooLargeError as err:
+            _LOGGER.warning("Upload refused for %s: %s", appliance.name, err)
             return self.json_message(
                 "File is too large", HTTPStatus.REQUEST_ENTITY_TOO_LARGE
             )
+        except HomeAssistantError as err:
+            _LOGGER.warning("Upload failed for %s: %s", appliance.name, err)
+            return self.json_message(str(err), HTTPStatus.BAD_REQUEST)
         finally:
             await hass.async_add_executor_job(temp_path.unlink, True)
         return self.json(stored.as_dict(), HTTPStatus.CREATED)
@@ -137,7 +185,10 @@ class UploadView(HomeAssistantView):
     async def _read_multipart(
         self, hass: Any, request: web.Request, runtime: BinderRuntime
     ) -> tuple[dict[str, str], Path | None, str]:
-        """Read the form fields and stream the file part to a temp path."""
+        """Read the form fields and stream the file part to a temp path.
+
+        Whatever goes wrong, the temp file does not outlive this call.
+        """
         reader = await request.multipart()
         fields: dict[str, str] = {}
         temp_path: Path | None = None
@@ -147,25 +198,48 @@ class UploadView(HomeAssistantView):
                 if not isinstance(part, BodyPartReader):
                     continue
                 if part.name == "file":
+                    _reject_second_file(temp_path)
                     original_name = part.filename or ""
                     temp_path = fs.new_temp_path(runtime.root)
                     await self._stream_to_disk(hass, part, temp_path)
                 elif part.name is not None:
                     fields[part.name] = (await part.text())[:200]
-        except fs.UploadTooLargeError:
-            if temp_path is not None:
-                await hass.async_add_executor_job(temp_path.unlink, True)
+        except web.HTTPRequestEntityTooLarge as err:
+            # A text field over Home Assistant's form limit.
+            await self._discard(hass, temp_path)
+            raise fs.UploadTooLargeError("form field too large") from err
+        except (ClientPayloadError, ConnectionResetError) as err:
+            await self._discard(hass, temp_path)
+            _LOGGER.debug("Upload abandoned by the client: %s", err)
+            raise _BadUploadError("Upload was interrupted") from err
+        except BaseException:
+            await self._discard(hass, temp_path)
             raise
         return fields, temp_path, original_name
 
     @staticmethod
+    async def _discard(hass: Any, path: Path | None) -> None:
+        if path is not None:
+            await hass.async_add_executor_job(path.unlink, True)
+
+    @staticmethod
     async def _stream_to_disk(hass: Any, part: BodyPartReader, path: Path) -> None:
-        """Write the part to disk, enforcing the largest allowed size as we go."""
-        limit = max(MAX_PDF_BYTES, MAX_IMAGE_BYTES)
+        """Write the part to disk, enforcing the size limit for its type as we go.
+
+        The type is sniffed from the first chunk, so an unsupported file is
+        refused before it is written and an image is cut off at the image
+        limit rather than the larger PDF limit.
+        """
+        limit: int | None = None
         written = 0
         handle = await hass.async_add_executor_job(path.open, "wb")
         try:
             while chunk := await part.read_chunk(_STREAM_CHUNK):
+                if limit is None:
+                    sniffed = fs.sniff(chunk[: fs.SNIFF_BYTES])
+                    if sniffed is None:
+                        raise fs.UnsupportedFileTypeError("file type not recognised")
+                    limit = fs.MAX_BYTES_BY_KIND[sniffed[2]]
                 written += len(chunk)
                 if written > limit:
                     raise fs.UploadTooLargeError("upload exceeds the size limit")
@@ -189,11 +263,18 @@ class ArchiveView(HomeAssistantView):
         if appliance is None:
             raise web.HTTPNotFound
 
-        archive = await hass.async_add_executor_job(fs.temp_archive_path)
+        async with _ARCHIVE_SLOTS:
+            return await self._build_and_stream(hass, request, runtime, appliance)
+
+    async def _build_and_stream(
+        self, hass: Any, request: web.Request, runtime: BinderRuntime, appliance: Any
+    ) -> web.StreamResponse:
+        archive = await hass.async_add_executor_job(fs.temp_archive_path, runtime.root)
         try:
             await hass.async_add_executor_job(
                 fs.build_archive, runtime.root, appliance, archive
             )
+            _LOGGER.debug("Built archive for %s", appliance.name)
             response = web.StreamResponse(
                 headers={
                     **_FILE_HEADERS,

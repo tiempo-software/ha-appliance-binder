@@ -15,12 +15,30 @@ class _StoreData(TypedDict):
     files: list[dict[str, Any]]
 
 
+class _IndexStore(Store[_StoreData]):
+    """The on-disk index, with a hook for future format changes."""
+
+    async def _async_migrate_func(
+        self, old_major_version: int, old_minor_version: int, old_data: Any
+    ) -> Any:
+        """Upgrade older index data.
+
+        Version 1 is the only format so far. New optional fields are tolerated
+        by StoredFile.from_dict, so only a breaking change needs a step here.
+        """
+        if old_major_version > STORE_VERSION:
+            raise NotImplementedError(
+                f"index version {old_major_version} is newer than this integration"
+            )
+        return old_data
+
+
 class FileStore:
     """Index of stored files, saved under .storage so it is in every backup."""
 
     def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
         """Initialise the store for one config entry."""
-        self._store: Store[_StoreData] = Store(
+        self._store: Store[_StoreData] = _IndexStore(
             hass, STORE_VERSION, f"{STORE_KEY}.{entry_id}", atomic_writes=True
         )
         self._files: dict[str, StoredFile] = {}

@@ -17631,23 +17631,23 @@ var cv = !1, $ = class extends pt {
 };
 Q([gt()], $.prototype, "src", void 0), Q([gt()], $.prototype, "staticUrl", void 0), Q([gt()], $.prototype, "fileName", void 0), Q([gt()], $.prototype, "downloadUrl", void 0), Q([M()], $.prototype, "_doc", void 0), Q([M()], $.prototype, "_page", void 0), Q([M()], $.prototype, "_pageSize", void 0), Q([M()], $.prototype, "_pages", void 0), Q([M()], $.prototype, "_scale", void 0), Q([M()], $.prototype, "_error", void 0), Q([M()], $.prototype, "_query", void 0), Q([M()], $.prototype, "_matches", void 0), Q([M()], $.prototype, "_matchIndex", void 0), Q([M()], $.prototype, "_searching", void 0), customElements.get("ab-pdf-viewer") || customElements.define("ab-pdf-viewer", $);
 // src/panel.ts
-var lv = {
+var lv = 6e4, uv = 3e5, dv = {
 	manual: "Manual",
 	receipt: "Receipt",
 	warranty: "Warranty",
 	service_record: "Service record",
 	other: "Document"
-}, uv = (e) => e >= 1048576 ? `${(e / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(e / 1024))} KB`, dv = (e, t) => e ? (/* @__PURE__ */ new Date(`${e}T00:00:00`)).toLocaleDateString(t, {
+}, fv = (e) => e >= 1048576 ? `${(e / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(e / 1024))} KB`, pv = (e, t) => e ? (/* @__PURE__ */ new Date(`${e}T00:00:00`)).toLocaleDateString(t, {
 	year: "numeric",
 	month: "short",
 	day: "numeric"
 }) : "";
-function fv(e) {
+function mv(e) {
 	return e.warranty_days_left === null || e.warranty_end === null ? "" : e.warranty_days_left < 0 ? `Warranty ended ${Math.abs(e.warranty_days_left)} days ago` : e.warranty_days_left === 0 ? "Warranty ends today" : `Warranty ends in ${e.warranty_days_left} days`;
 }
-var pv = class extends pt {
+var hv = class extends pt {
 	constructor(...e) {
-		super(...e), this.narrow = !1, this._appliances = [], this._config = null, this._selectedId = null, this._search = "", this._viewer = null, this._photoUrls = /* @__PURE__ */ new Map(), this._busy = "", this._error = "", this._uploadType = "manual", this._loaded = !1;
+		super(...e), this.narrow = !1, this._appliances = [], this._config = null, this._selectedId = null, this._search = "", this._viewer = null, this._resignTimer = 0, this._photoUrls = /* @__PURE__ */ new Map(), this._busy = "", this._error = "", this._uploadType = "manual", this._loaded = !1;
 	}
 	static {
 		this.styles = o`
@@ -17948,10 +17948,10 @@ var pv = class extends pt {
   `;
 	}
 	connectedCallback() {
-		super.connectedCallback(), this.toggleAttribute("narrow", this.narrow);
+		super.connectedCallback(), this.toggleAttribute("narrow", this.narrow), this._resignTimer = window.setInterval(() => void this._loadThumbnails(), uv);
 	}
 	disconnectedCallback() {
-		super.disconnectedCallback(), this._unsubscribe?.then((e) => e()), this._unsubscribe = void 0, this._loaded = !1;
+		super.disconnectedCallback(), this._unsubscribe?.then((e) => e()), this._unsubscribe = void 0, this._loaded = !1, window.clearInterval(this._resignTimer);
 	}
 	willUpdate(e) {
 		if (e.has("narrow") && this.toggleAttribute("narrow", this.narrow), e.has("hass") && this.hass && !this._loaded && (this._loaded = !0, this._refresh(), this._unsubscribe = on(this.hass, () => void this._refresh())), e.has("route") && this.route) {
@@ -17970,10 +17970,15 @@ var pv = class extends pt {
 	async _loadThumbnails() {
 		let e = this._selected;
 		if (!e) return;
-		let t = new Map(this._photoUrls);
-		for (let n of e.files.filter((e) => e.kind === "photo")) if (!t.has(n.file_id)) {
-			let { url: e } = await tn(this.hass, n.file_id);
-			t.set(n.file_id, this.hass.hassUrl(e));
+		let t = new Map(this._photoUrls), n = Date.now();
+		for (let r of e.files.filter((e) => e.kind === "photo")) {
+			let e = t.get(r.file_id);
+			if (e && e.expires > n + lv) continue;
+			let { url: i, expires_in: a } = await tn(this.hass, r.file_id);
+			t.set(r.file_id, {
+				url: this.hass.hassUrl(i),
+				expires: n + a * 1e3
+			});
 		}
 		this._photoUrls = t;
 	}
@@ -18098,8 +18103,8 @@ var pv = class extends pt {
       <dl>
         ${e.model_id ? A`<dt>Model number</dt><dd>${e.model_id}</dd>` : j}
         ${e.serial_number ? A`<dt>Serial number</dt><dd>${e.serial_number}</dd>` : j}
-        ${e.purchase_date ? A`<dt>Purchased</dt><dd>${dv(e.purchase_date, i)}${e.retailer ? ` from ${e.retailer}` : ""}${e.purchase_price === null ? "" : ` for ${e.purchase_price.toLocaleString(i)}`}</dd>` : j}
-        ${e.warranty_end ? A`<dt>Warranty</dt><dd>${dv(e.warranty_end, i)}. ${fv(e)}</dd>` : j}
+        ${e.purchase_date ? A`<dt>Purchased</dt><dd>${pv(e.purchase_date, i)}${e.retailer ? ` from ${e.retailer}` : ""}${e.purchase_price === null ? "" : ` for ${e.purchase_price.toLocaleString(i)}`}</dd>` : j}
+        ${e.warranty_end ? A`<dt>Warranty</dt><dd>${pv(e.warranty_end, i)}. ${mv(e)}</dd>` : j}
       </dl>
       ${e.notes ? A`<section><h2>Notes</h2><pre class="notes">${e.notes}</pre></section>` : j}
 
@@ -18112,7 +18117,7 @@ var pv = class extends pt {
                   <select class="action" .value=${this._uploadType} @change=${(e) => {
 			this._uploadType = e.target.value;
 		}}>
-                    ${Object.entries(lv).map(([e, t]) => A`<option value=${e}>${t}</option>`)}
+                    ${Object.entries(dv).map(([e, t]) => A`<option value=${e}>${t}</option>`)}
                   </select>
                 </span>
                 <label class="action">Upload PDF<input type="file" accept=".pdf,application/pdf" multiple @change=${(e) => this._upload(e, this._uploadType)} /></label>
@@ -18122,7 +18127,7 @@ var pv = class extends pt {
         ${n.length ? n.map((e) => A`
                 <div class="doc">
                   <span class="name" title=${e.original_name}>${e.original_name}</span>
-                  <span class="meta">${lv[e.document_type ?? "other"]} · ${uv(e.size)}</span>
+                  <span class="meta">${dv[e.document_type ?? "other"]} · ${fv(e.size)}</span>
                   <button class="quiet" @click=${() => this._open(e)}>Open</button>
                   <button class="quiet" @click=${() => this._download(e)}>Download</button>
                   ${t ? A`<button class="quiet danger" @click=${() => this._delete(e)}>Delete</button>` : j}
@@ -18142,7 +18147,7 @@ var pv = class extends pt {
         ${r.length ? A`<div class="photos">
               ${r.map((e) => A`
                   <div class="photo">
-                    ${this._photoUrls.has(e.file_id) ? A`<img src=${this._photoUrls.get(e.file_id)} alt=${e.original_name} loading="lazy" @click=${() => this._open(e)} />` : j}
+                    ${this._photoUrls.has(e.file_id) ? A`<img src=${this._photoUrls.get(e.file_id).url} alt=${e.original_name} loading="lazy" @click=${() => this._open(e)} />` : j}
                     ${t ? A`<button @click=${() => this._delete(e)}>Delete</button>` : j}
                   </div>
                 `)}
@@ -18174,5 +18179,5 @@ var pv = class extends pt {
     </div>`;
 	}
 };
-Q([gt({ attribute: !1 })], pv.prototype, "hass", void 0), Q([gt({ type: Boolean })], pv.prototype, "narrow", void 0), Q([gt({ attribute: !1 })], pv.prototype, "route", void 0), Q([gt({ attribute: !1 })], pv.prototype, "panel", void 0), Q([M()], pv.prototype, "_appliances", void 0), Q([M()], pv.prototype, "_config", void 0), Q([M()], pv.prototype, "_selectedId", void 0), Q([M()], pv.prototype, "_search", void 0), Q([M()], pv.prototype, "_viewer", void 0), Q([M()], pv.prototype, "_photoUrls", void 0), Q([M()], pv.prototype, "_busy", void 0), Q([M()], pv.prototype, "_error", void 0), Q([M()], pv.prototype, "_uploadType", void 0), customElements.get("appliance-binder-panel") || customElements.define("appliance-binder-panel", pv);
-export { pv as ApplianceBinderPanel };
+Q([gt({ attribute: !1 })], hv.prototype, "hass", void 0), Q([gt({ type: Boolean })], hv.prototype, "narrow", void 0), Q([gt({ attribute: !1 })], hv.prototype, "route", void 0), Q([gt({ attribute: !1 })], hv.prototype, "panel", void 0), Q([M()], hv.prototype, "_appliances", void 0), Q([M()], hv.prototype, "_config", void 0), Q([M()], hv.prototype, "_selectedId", void 0), Q([M()], hv.prototype, "_search", void 0), Q([M()], hv.prototype, "_viewer", void 0), Q([M()], hv.prototype, "_photoUrls", void 0), Q([M()], hv.prototype, "_busy", void 0), Q([M()], hv.prototype, "_error", void 0), Q([M()], hv.prototype, "_uploadType", void 0), customElements.get("appliance-binder-panel") || customElements.define("appliance-binder-panel", hv);
+export { hv as ApplianceBinderPanel };
