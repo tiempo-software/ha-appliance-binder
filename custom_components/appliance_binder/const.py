@@ -70,6 +70,7 @@ STORE_VERSION: Final = 1
 API_FILES_PATH: Final = f"/api/{DOMAIN}/files"
 API_UPLOAD_PATH: Final = f"/api/{DOMAIN}/upload"
 API_ARCHIVE_PATH: Final = f"/api/{DOMAIN}/appliances"
+API_EXPORT_PATH: Final = f"/api/{DOMAIN}/export"
 STATIC_URL_PATH: Final = f"/{DOMAIN}_static"
 PANEL_URL_PATH: Final = "appliance-binder"
 PANEL_ELEMENT: Final = "appliance-binder-panel"

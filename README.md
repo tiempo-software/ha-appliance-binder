@@ -2,11 +2,11 @@
 
 A Home Assistant integration for the appliances that have no network connection: the dishwasher, the furnace, the water heater, the mixer. Each one becomes a Home Assistant device with its manual, photos, model and serial numbers, purchase date, warranty and maintenance schedule attached.
 
-> **Status:** phase 1 is scaffolded, passes its tests, and has been checked end to end in a live Home Assistant 2026.12.3, panel included. Not yet tried in the Companion apps. Not published. The implementation plan and what shipped so far are in [docs/planning/appliance-binder.md](docs/planning/appliance-binder.md).
+> **Status:** phases 1 and 2 are built, pass their tests, and have been checked end to end in a live Home Assistant 2026.12.3, panel and card included. Not yet tried in the Companion apps. Not published. The implementation plan and what shipped so far are in [docs/planning/appliance-binder.md](docs/planning/appliance-binder.md).
 
 ## What it does
 
-Appliances are devices. Admins add one from Settings, Devices & services, the same way as any integration; any logged-in user can add one from the binder's own page. It appears in Settings, Devices with manufacturer, model, model ID and serial number, can be placed in an Area and given labels, and has a link from its device page to its page in the binder.
+Appliances are devices. Admins add one from Settings, Devices & services, the same way as any integration; any logged-in user can add, edit and delete one from the binder's own page (an option limits this to administrators). The whole binder can be exported as one ZIP, and a dashboard card shows one appliance and opens its page. It appears in Settings, Devices with manufacturer, model, model ID and serial number, can be placed in an Area and given labels, and has a link from its device page to its page in the binder.
 
 Documents and photos are stored in your Home Assistant media folder and only served to logged-in users. Upload the PDF manual, the receipt, the warranty card, and photos of the appliance and its rating plate. On the Companion app, adding a photo can open the camera. Photos are downscaled and have location data removed before they are stored. Files can also be kept on a NAS mounted through Home Assistant's network storage. Every file can be downloaded, and each appliance's files can be downloaded together as a ZIP.
 

@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Sidebar panel for the Appliance Binder Home Assistant integration.",
   "scripts": {
-    "build": "tsc --noEmit && vite build && node copy-assets.mjs",
+    "build": "tsc --noEmit && vite build && AB_ENTRY=card vite build && node copy-assets.mjs",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

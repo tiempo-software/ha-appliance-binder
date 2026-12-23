@@ -304,3 +304,42 @@ async def test_image_entity(
     assert response.content_type == "image/jpeg"
     body = await response.read()
     assert body[:3] == b"\xff\xd8\xff"
+
+
+async def test_panel_survives_reload_and_goes_on_disable(
+    hass: HomeAssistant, setup_entry: MockConfigEntry
+) -> None:
+    from homeassistant.components.frontend import DATA_PANELS  # noqa: PLC0415
+    from homeassistant.config_entries import ConfigEntryDisabler  # noqa: PLC0415
+
+    assert "appliance-binder" in hass.data[DATA_PANELS]
+    events = []
+    hass.bus.async_listen("panels_updated", events.append)
+
+    await hass.config_entries.async_reload(setup_entry.entry_id)
+    await hass.async_block_till_done()
+    assert "appliance-binder" in hass.data[DATA_PANELS]
+    # No panel removal during the reload: open browsers stay on the panel.
+    assert events == []
+
+    await hass.config_entries.async_set_disabled_by(
+        setup_entry.entry_id, ConfigEntryDisabler.USER
+    )
+    await hass.async_block_till_done()
+    assert "appliance-binder" not in hass.data[DATA_PANELS]
+
+    await hass.config_entries.async_set_disabled_by(setup_entry.entry_id, None)
+    await hass.async_block_till_done()
+    assert "appliance-binder" in hass.data[DATA_PANELS]
+
+
+async def test_card_module_is_loaded_on_every_page(
+    hass: HomeAssistant, setup_entry: MockConfigEntry
+) -> None:
+    from homeassistant.components.frontend import (  # noqa: PLC0415
+        DATA_EXTRA_MODULE_URL,
+    )
+
+    urls = list(hass.data[DATA_EXTRA_MODULE_URL].urls)
+    assert len(urls) == 1
+    assert urls[0].startswith("/appliance_binder_static/appliance-binder-card.js?v=")

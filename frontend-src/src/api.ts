@@ -1,4 +1,4 @@
-import type { Appliance, BinderConfig, HomeAssistant } from "./types";
+import type { Appliance, AppliancePayload, BinderConfig, HomeAssistant } from "./types";
 
 export const fetchConfig = (hass: HomeAssistant) =>
   hass.callWS<BinderConfig>({ type: "appliance_binder/config" });
@@ -18,6 +18,22 @@ export const signArchive = (hass: HomeAssistant, applianceId: string) =>
     type: "appliance_binder/archive/sign",
     appliance_id: applianceId,
   });
+
+export const signExport = (hass: HomeAssistant) =>
+  hass.callWS<{ url: string }>({ type: "appliance_binder/export/sign" });
+
+export const createAppliance = (hass: HomeAssistant, fields: AppliancePayload) =>
+  hass.callWS<{ appliance_id: string }>({ type: "appliance_binder/appliances/create", ...fields });
+
+export const updateAppliance = (hass: HomeAssistant, applianceId: string, fields: AppliancePayload) =>
+  hass.callWS<{ appliance_id: string; changed: boolean }>({
+    type: "appliance_binder/appliances/update",
+    appliance_id: applianceId,
+    ...fields,
+  });
+
+export const deleteAppliance = (hass: HomeAssistant, applianceId: string) =>
+  hass.callWS<{ deleted: string }>({ type: "appliance_binder/appliances/delete", appliance_id: applianceId });
 
 export const deleteFile = (hass: HomeAssistant, fileId: string) =>
   hass.callWS<{ deleted: string }>({

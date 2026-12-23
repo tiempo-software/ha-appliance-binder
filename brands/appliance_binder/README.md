@@ -1,11 +1,13 @@
 # Brand assets
 
-Draft artwork for the Home Assistant brands repository
-(`custom_integrations/appliance_binder/`). That repository wants PNG files:
-`icon.png` 256x256, `icon@2x.png` 512x512, `logo.png` (wordmark, any width,
-height 256 or 512), on a transparent background. Submit them there once the
-design is settled; the device page shows "logo not available" until then.
+Artwork for the Home Assistant brands repository
+(`custom_integrations/appliance_binder/`). That repository wants PNG files on
+a transparent background: `icon.png` 256x256, `icon@2x.png` 512x512 and
+`logo.png` (wordmark, height 256). Submit them there once the design is
+settled; the device page shows "logo not available" until then.
 
-Render a preview on macOS with:
+`icon.svg` is the source design. `render.py` draws the same geometry with
+Pillow and writes the three PNGs (nothing on the dev Mac rasterises SVG with
+transparency):
 
-    qlmanage -t -s 512 -o /tmp brands/appliance_binder/icon.svg
+    uv run python brands/appliance_binder/render.py

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Phase 1 scaffolded and tested live 2026-12-22, hardened after review 2026-12-23. See What shipped |
+| **Status** | Phase 1 shipped 2026-12-22 and hardened 2026-12-23; phase 2 built and checked in the browser 2026-12-23. See What shipped |
 | **Asked for by** | Adrian, 2026-12-22 |
 | **For** | Household admins (add and manage appliances); household members (look things up on phone or wall tablet); automations |
 | **Depends on** | Nothing blocking. Open questions 2, 3, 7 to 11 use their defaults. Target platform: Home Assistant 2026.12 |
@@ -36,6 +36,8 @@ Non-goals (for now):
 - Inventory features: quantities, locations tree, check-outs, consumables stock.
 - Looking up manuals online. Notice Facile already does this and works on any device with a manufacturer and model, so it works on ours.
 - Controlling anything. These appliances have no API.
+
+Later, after phase 4 (asked by Adrian, 2026-12-23): a **storage overview**, showing how many files of each type the binder holds and the space they use, in total and per appliance. Probably a sensor (`Storage used`, bytes, with counts per type as attributes) plus a line in the panel's list header. The file index already records every file's size and type, so this is a read of the index, no new storage. Not started.
 
 ## Options
 
@@ -267,20 +269,20 @@ Phase 1 (backend and minimal viewer):
 - [x] `GET /api/appliance_binder/files/<id>` without a token returns 401; with a signed URL it returns the file with `nosniff`, `Content-Security-Policy: sandbox` and `no-store`; the same URL 31 minutes later returns 401.
 - [ ] The panel opens the PDF in PDF.js on desktop Chrome, iOS Companion app and Android Companion app, with working page navigation and search.
 - [x] Reconfigure on a subentry changes the device's model and the entity values without a restart; reloading the entry keeps all entities and unique IDs.
-- [~] Deleting an appliance removes its device, entities, Store records and files; nothing remains under its folder. (Tested through subentry removal. The panel's own delete dialog is phase 2.)
+- [x] Deleting an appliance removes its device, entities, Store records and files; nothing remains under its folder. (Tested through subentry removal and through the panel's delete command.)
 - [x] Diagnostics download contains no serial number, price or original filename.
 - [ ] Logs show no deprecation warnings from this integration during setup, add, reconfigure, upload, view and remove.
 - [ ] `ruff`, `mypy --strict`, hassfest and the HACS action pass in CI; config flow tests cover the user step, both subentry steps, and every error path; overall coverage is at least 90 % (Q: 95 % is the Silver rule; see Rough size).
 
 Phase 2 (full panel, including add, edit and delete for every user):
 
-- [ ] Panel lists appliances grouped by Area with search; the detail page shows all metadata, documents and photos.
-- [ ] "Take picture" on the Companion app opens the camera; the stored JPEG is at most 2048 px on its long side and contains no GPS EXIF (checked with `exiftool`).
-- [ ] A non-admin user can add, edit and delete an appliance and upload and delete files from the panel; with the admin-only option turned on, the same user sees no write controls and a direct POST to the upload view returns 403.
-- [ ] Adding an appliance from the panel as a non-admin creates the same subentry, device and entities as the Settings form does for an admin.
-- [ ] Export binder returns one ZIP with every appliance's files and metadata.
-- [ ] Dashboard card renders one appliance and opens the panel on tap.
-- [ ] Every user-facing string in the panel, card, `strings.json` and blueprint passes the LLM UI Smells checklist: no marketing verbs, no emoji, no implementation details, no badges on normal state.
+- [x] Panel lists appliances grouped by Area with search; the detail page shows all metadata, documents and photos.
+- [~] "Take picture" on the Companion app opens the camera; the stored JPEG is at most 2048 px on its long side and contains no GPS EXIF (checked with `exiftool`). (Downscale and EXIF removal are tested; the camera button is not yet tried on a phone.)
+- [x] A non-admin user can add, edit and delete an appliance and upload and delete files from the panel; with the admin-only option turned on, the same user sees no write controls and a direct POST to the upload view returns 403.
+- [x] Adding an appliance from the panel as a non-admin creates the same subentry, device and entities as the Settings form does for an admin.
+- [x] Export binder returns one ZIP with every appliance's files and metadata.
+- [x] Dashboard card renders one appliance and opens the panel on tap. (Rendered in the browser against the live instance; not yet added through the dashboard editor.)
+- [~] Every user-facing string in the panel, card, `strings.json` and blueprint passes the LLM UI Smells checklist: no marketing verbs, no emoji, no implementation details, no badges on normal state. (Panel, card and `strings.json` reviewed while writing; the blueprint is phase 3.)
 
 Phase 3 (maintenance):
 
@@ -325,12 +327,15 @@ Home Assistant 2026.12 no longer takes `http:` settings from YAML without an in-
 
 **Hardening pass, 2026-12-23.** A security and functionality review (one independent read of the backend, one of the panel) found nine issues; all but the two lowest were fixed the same day, each with a regression test: the purchase-date entity now honours the admin-only option (entity services are open to every user by default, automations without a user remain allowed); upload temp files are removed on every error path, a second file part is refused, a text field over Home Assistant's form limit is a 413 rather than a 500, and leftovers older than an hour are swept at setup; images are refused by declared pixel count before decoding and malformed images are a 415 rather than a 500; the per-type size limit is picked from the first chunk, so an image stops at 20 MB and an unknown type is refused before it is written; HEIC was dropped (iOS converts for web pages; the decoder would be a native dependency on every host); the custom storage folder must be under a media directory, never the config directory with its unauthenticated `www/`; the WebSocket config no longer sends the server path; archives are built in the storage root one at a time; the panel re-signs photo URLs before they expire. Logging was added throughout at info for stored and deleted files and removed appliances, warning for refused uploads and orphan cleanup, and debug for the rest, never a filename above debug. The file index store gained a migration hook and tolerant loading. Left for later: uploads made during an abandoned add form sit until the next reload (low); the file index has no per-file integrity check.
 
+**Phase 2, 2026-12-23.** Add, edit and delete moved into the panel for every user with write access. The panel's form (`ab-appliance-form`) sends plain WebSocket commands (`appliance_binder/appliances/create`, `update`, `delete`); the server cleans and validates the fields with the same code as the subentry flow and then adds, updates or removes the subentry, so the result is the same device, entities and data as the Settings path. Subentry changes reload the entry, as before; each command waits for that reload before answering, so the panel's next list already has the change. The sidebar panel now stays registered through a reload (removing it sent the browser back to the Overview mid-edit) and is removed only when the entry is disabled or removed. The delete dialog lists the files that go with the appliance and offers Download all first; per-file deletion uses the same dialog instead of the browser's confirm. Export binder is a ZIP with a folder per appliance (name-based, made unique), each with its files and `appliance.json`, plus a `binder.json` index. The `config` command now carries the area list for the form. A small dashboard card (`custom:appliance-binder-card`, 29 KB, loaded on every page through `add_extra_js_url` and built separately from the panel) shows one appliance's name, model, warranty line, file counts and latest photo, with a settings editor to pick the appliance; tapping it opens the panel. Checked in Chrome against the local instance: add with uploads, edit, delete with and without files, export, the card and its editor, the narrow layout. Tests: 90, with the new ones covering create (including an area and a reload), validation messages, update (fields cleared, files kept, no reload when unchanged), delete (files, device, entities gone), admin-only refusal for all three, area list, export contents and folder naming, the refresh event after setup, panel persistence through reload, and card registration.
+
 Not yet verified:
 
-- The Companion apps on a phone, and Home Assistant OS specifics (media path, backups).
+- The Companion apps on a phone (camera capture), and Home Assistant OS specifics (media path, backups).
+- The card added through the dashboard editor and in a sections view; only rendered standalone so far.
 - The HACS action, which only runs on a public repository.
 
-Phase 2 and later are unchanged.
+Phase 3 and later are unchanged. See Non-goals for the storage overview idea.
 
 ## Sources
 

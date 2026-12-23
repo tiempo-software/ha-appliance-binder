@@ -186,14 +186,27 @@ def sniff_path(path: Path) -> tuple[str, str, str]:
 _UNSAFE = re.compile(r"[^\w.\- ()\[\]]+", re.UNICODE)
 
 
-def safe_download_name(original: str, extension: str) -> str:
-    """Return a filename safe to put in a Content-Disposition header."""
+def _sanitize_name(original: str) -> str:
+    """Keep only characters safe in a filename or header; drop any path."""
     name = unicodedata.normalize("NFKC", original or "")
     name = name.replace("\\", "/").rsplit("/", 1)[-1]
     name = "".join(ch for ch in name if ch.isprintable() and ch not in '"\r\n')
-    name = _UNSAFE.sub("_", name).strip(" .")
-    if not name:
-        name = "file"
+    return _UNSAFE.sub("_", name).strip(" .")
+
+
+def safe_folder_name(original: str) -> str:
+    """Return a folder name safe to use inside an archive."""
+    return (_sanitize_name(_flat(original)) or "appliance")[:80]
+
+
+def _flat(name: str) -> str:
+    """Keep slashes in an appliance name as text instead of a path."""
+    return name.replace("/", "_").replace("\\", "_")
+
+
+def safe_download_name(original: str, extension: str) -> str:
+    """Return a filename safe to put in a Content-Disposition header."""
+    name = _sanitize_name(original) or "file"
     _stem, dot, ext = name.rpartition(".")
     if not dot or ext.lower() != extension:
         name = f"{name}.{extension}"
@@ -372,13 +385,29 @@ def read_bytes(path: Path) -> bytes:
 
 def archive_name(appliance: Appliance) -> str:
     """Filename for an appliance's ZIP download."""
-    flat = appliance.name.replace("/", "_").replace("\\", "_")
-    return safe_download_name(flat, "zip")
+    return safe_download_name(_flat(appliance.name), "zip")
 
 
-def build_archive(root: Path, appliance: Appliance, dst: Path) -> None:
-    """Write a ZIP with every file of an appliance plus appliance.json. Blocking."""
-    metadata: dict[str, Any] = {
+def export_name(today: str) -> str:
+    """Filename for the whole-binder ZIP download."""
+    return f"appliance-binder-{today}.zip"
+
+
+def _unique(name: str, used: set[str]) -> str:
+    """Return `name`, or `name-2`, `name-3`... if it is taken. Marks it used."""
+    base, dot, ext = name.rpartition(".") if "." in name else (name, "", "")
+    candidate = name
+    counter = 1
+    while candidate in used:
+        counter += 1
+        candidate = f"{base}-{counter}{dot}{ext}"
+    used.add(candidate)
+    return candidate
+
+
+def appliance_metadata(appliance: Appliance) -> dict[str, Any]:
+    """Return the details written to appliance.json in archives."""
+    return {
         "appliance_id": appliance.appliance_id,
         "name": appliance.name,
         "category": appliance.category,
@@ -398,30 +427,51 @@ def build_archive(root: Path, appliance: Appliance, dst: Path) -> None:
         "notes": appliance.notes,
         "files": [],
     }
+
+
+def _write_appliance(
+    archive: zipfile.ZipFile, root: Path, appliance: Appliance, prefix: str
+) -> dict[str, Any]:
+    """Add one appliance's files and appliance.json under `prefix`."""
+    metadata = appliance_metadata(appliance)
     used: set[str] = set()
+    for stored in appliance.files:
+        name = _unique(safe_download_name(stored.original_name, stored.extension), used)
+        src = file_path(root, stored)
+        if src.is_file():
+            archive.write(src, arcname=f"{prefix}{name}")
+        metadata["files"].append(
+            {
+                "file": name,
+                "kind": stored.kind,
+                "document_type": stored.document_type,
+                "original_name": stored.original_name,
+                "uploaded_at": stored.uploaded_at,
+                "sha256": stored.sha256,
+            }
+        )
+    archive.writestr(f"{prefix}appliance.json", json.dumps(metadata, indent=2))
+    return metadata
+
+
+def build_archive(root: Path, appliance: Appliance, dst: Path) -> None:
+    """Write a ZIP with every file of an appliance plus appliance.json. Blocking."""
     with zipfile.ZipFile(dst, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for stored in appliance.files:
-            name = safe_download_name(stored.original_name, stored.extension)
-            base, dot, ext = name.rpartition(".")
-            counter = 1
-            while name in used:
-                counter += 1
-                name = f"{base}-{counter}{dot}{ext}"
-            used.add(name)
-            src = file_path(root, stored)
-            if src.is_file():
-                archive.write(src, arcname=name)
-            metadata["files"].append(
-                {
-                    "file": name,
-                    "kind": stored.kind,
-                    "document_type": stored.document_type,
-                    "original_name": stored.original_name,
-                    "uploaded_at": stored.uploaded_at,
-                    "sha256": stored.sha256,
-                }
-            )
-        archive.writestr("appliance.json", json.dumps(metadata, indent=2))
+        _write_appliance(archive, root, appliance, "")
+
+
+def build_export(
+    root: Path, appliances: list[Appliance], dst: Path, exported_at: str
+) -> None:
+    """Write a ZIP with a folder per appliance plus binder.json. Blocking."""
+    used: set[str] = set()
+    index: dict[str, Any] = {"exported_at": exported_at, "appliances": []}
+    with zipfile.ZipFile(dst, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for appliance in sorted(appliances, key=lambda a: a.name.lower()):
+            folder = _unique(safe_folder_name(appliance.name), used)
+            metadata = _write_appliance(archive, root, appliance, f"{folder}/")
+            index["appliances"].append({"folder": folder, **metadata})
+        archive.writestr("binder.json", json.dumps(index, indent=2))
 
 
 def iter_file_chunks(path: Path) -> Iterator[bytes]:

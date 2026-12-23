@@ -175,16 +175,24 @@ class BinderRuntime:
             if CONF_APPLIANCE_ID in subentry.data
         }
         for appliance_id in self.store.appliance_ids() - known:
-            count = len(self.store.files_for(appliance_id))
-            await self.store.async_remove_appliance(appliance_id)
-            await hass.async_add_executor_job(
-                fs.delete_appliance_dir, self.root, appliance_id
-            )
+            count = await self.async_delete_appliance_files(hass, appliance_id)
             _LOGGER.warning(
                 "Removed %d file(s) of appliance %s, which no longer exists",
                 count,
                 appliance_id,
             )
+
+    async def async_delete_appliance_files(
+        self, hass: HomeAssistant, appliance_id: str
+    ) -> int:
+        """Delete every file of one appliance. Returns how many there were."""
+        count = len(self.store.files_for(appliance_id))
+        await self.store.async_remove_appliance(appliance_id)
+        await hass.async_add_executor_job(
+            fs.delete_appliance_dir, self.root, appliance_id
+        )
+        self.refresh()
+        return count
 
     async def async_delete_everything(self, hass: HomeAssistant) -> None:
         """Remove every file and the index. Used when the entry is removed."""
@@ -226,6 +234,7 @@ class BinderRuntime:
             "retailer": appliance.retailer,
             "warranty_months": appliance.warranty_months,
             "warranty_end": _iso(appliance.warranty_end),
+            "warranty_end_explicit": _iso(appliance.warranty_end_explicit),
             "warranty_days_left": appliance.warranty_days_left(),
             "under_warranty": appliance.under_warranty(),
             "notes": appliance.notes,

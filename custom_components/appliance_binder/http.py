@@ -1,6 +1,6 @@
 """HTTP views: serve files, accept uploads, build archives.
 
-All three require authentication. The file view also accepts Home Assistant's
+All of them require authentication. The file view also accepts Home Assistant's
 signed paths, which is how the panel loads a PDF or image without a bearer
 header.
 """
@@ -8,6 +8,8 @@ header.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
+from functools import partial
 from http import HTTPStatus
 import logging
 from pathlib import Path
@@ -19,10 +21,12 @@ from aiohttp.hdrs import CONTENT_DISPOSITION, CONTENT_TYPE
 from homeassistant.components.http import KEY_HASS, KEY_HASS_USER
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.http import HomeAssistantView
+from homeassistant.util import dt as dt_util
 
 from . import files as fs
 from .const import (
     API_ARCHIVE_PATH,
+    API_EXPORT_PATH,
     API_FILES_PATH,
     API_UPLOAD_PATH,
     DOCUMENT_TYPES,
@@ -264,36 +268,72 @@ class ArchiveView(HomeAssistantView):
             raise web.HTTPNotFound
 
         async with _ARCHIVE_SLOTS:
-            return await self._build_and_stream(hass, request, runtime, appliance)
+            return await _build_and_stream(
+                hass,
+                request,
+                runtime,
+                partial(fs.build_archive, runtime.root, appliance),
+                fs.archive_name(appliance),
+            )
 
-    async def _build_and_stream(
-        self, hass: Any, request: web.Request, runtime: BinderRuntime, appliance: Any
-    ) -> web.StreamResponse:
-        archive = await hass.async_add_executor_job(fs.temp_archive_path, runtime.root)
-        try:
-            await hass.async_add_executor_job(
-                fs.build_archive, runtime.root, appliance, archive
+
+class ExportView(HomeAssistantView):
+    """Download every appliance's files and details as one ZIP."""
+
+    url = API_EXPORT_PATH
+    name = f"api:{DOMAIN}:export"
+    requires_auth = True
+
+    async def get(self, request: web.Request) -> web.StreamResponse:
+        """Build the export in a temp file and stream it."""
+        hass = request.app[KEY_HASS]
+        runtime = _runtime_or_503(request)
+        today = dt_util.now().date().isoformat()
+        exported_at = dt_util.utcnow().isoformat()
+        async with _ARCHIVE_SLOTS:
+            return await _build_and_stream(
+                hass,
+                request,
+                runtime,
+                partial(
+                    fs.build_export,
+                    runtime.root,
+                    list(runtime.appliances.values()),
+                    exported_at=exported_at,
+                ),
+                fs.export_name(today),
             )
-            _LOGGER.debug("Built archive for %s", appliance.name)
-            response = web.StreamResponse(
-                headers={
-                    **_FILE_HEADERS,
-                    CONTENT_TYPE: "application/zip",
-                    CONTENT_DISPOSITION: _disposition(
-                        "attachment", fs.archive_name(appliance)
-                    ),
-                }
-            )
-            size = await hass.async_add_executor_job(lambda: archive.stat().st_size)
-            response.content_length = size
-            await response.prepare(request)
-            chunks = fs.iter_file_chunks(archive)
-            while True:
-                chunk = await hass.async_add_executor_job(next, chunks, b"")
-                if not chunk:
-                    break
-                await response.write(chunk)
-            await response.write_eof()
-            return response
-        finally:
-            await hass.async_add_executor_job(archive.unlink, True)
+
+
+async def _build_and_stream(
+    hass: Any,
+    request: web.Request,
+    runtime: BinderRuntime,
+    build: Callable[[Path], None],
+    filename: str,
+) -> web.StreamResponse:
+    """Run `build(dst)` in the executor, then stream `dst` as an attachment."""
+    archive = await hass.async_add_executor_job(fs.temp_archive_path, runtime.root)
+    try:
+        await hass.async_add_executor_job(build, archive)
+        _LOGGER.debug("Built %s", filename)
+        response = web.StreamResponse(
+            headers={
+                **_FILE_HEADERS,
+                CONTENT_TYPE: "application/zip",
+                CONTENT_DISPOSITION: _disposition("attachment", filename),
+            }
+        )
+        size = await hass.async_add_executor_job(lambda: archive.stat().st_size)
+        response.content_length = size
+        await response.prepare(request)
+        chunks = fs.iter_file_chunks(archive)
+        while True:
+            chunk = await hass.async_add_executor_job(next, chunks, b"")
+            if not chunk:
+                break
+            await response.write(chunk)
+        await response.write_eof()
+        return response
+    finally:
+        await hass.async_add_executor_job(archive.unlink, True)

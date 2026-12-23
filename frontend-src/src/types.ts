@@ -54,12 +54,53 @@ export interface Appliance {
   warranty_end: string | null;
   warranty_days_left: number | null;
   under_warranty: boolean | null;
+  warranty_end_explicit: string | null;
   notes: string | null;
   files: StoredFile[];
+}
+
+export interface Area {
+  area_id: string;
+  name: string;
 }
 
 export interface BinderConfig {
   can_write: boolean;
   is_default_root: boolean;
   entry_id: string;
+  areas: Area[];
+}
+
+// The form's working copy: every field as text, "" for unset.
+export interface ApplianceFields {
+  name: string;
+  category: string;
+  manufacturer: string;
+  model: string;
+  model_id: string;
+  serial_number: string;
+  area: string;
+  purchase_date: string;
+  purchase_price: string;
+  retailer: string;
+  warranty_months: string;
+  warranty_end: string;
+  notes: string;
+}
+
+// What the server accepts for create and update.
+export interface AppliancePayload {
+  name: string;
+  category: string;
+  manufacturer: string;
+  model: string;
+  model_id: string;
+  serial_number: string;
+  area: string | null;
+  purchase_date: string | null;
+  purchase_price: number | null;
+  retailer: string;
+  warranty_months: number | null;
+  warranty_end: string | null;
+  notes: string;
 }

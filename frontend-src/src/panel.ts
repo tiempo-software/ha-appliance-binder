@@ -1,34 +1,47 @@
 import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import {
+  deleteAppliance,
   deleteFile,
   fetchAppliances,
   fetchConfig,
   signArchive,
+  signExport,
   signFile,
   subscribeUpdates,
   uploadFile,
 } from "./api";
+import "./appliance-form";
+import { DOCUMENT_TYPES } from "./labels";
 import "./pdf-viewer";
 import type { Appliance, BinderConfig, HomeAssistant, PanelInfo, Route, StoredFile } from "./types";
 
 // Re-sign a URL this long before it expires, and check this often.
 const SIGNED_URL_MARGIN_MS = 60_000;
 const RESIGN_INTERVAL_MS = 5 * 60_000;
+// While the integration reloads after a change, its commands answer
+// "not loaded" for a moment. Retry this often, this many times, before
+// showing the message.
+const RELOAD_RETRY_MS = 500;
+const RELOAD_RETRIES = 20;
 
-const DOCUMENT_TYPES: Record<string, string> = {
-  manual: "Manual",
-  receipt: "Receipt",
-  warranty: "Warranty",
-  service_record: "Service record",
-  other: "Document",
-};
+interface Confirmation {
+  title: string;
+  body: string;
+  files: StoredFile[];
+  downloadAll: Appliance | null;
+  action: () => Promise<void>;
+}
 
 const formatBytes = (n: number) =>
   n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
 
 const formatDate = (iso: string | null, language: string) =>
   iso ? new Date(`${iso}T00:00:00`).toLocaleDateString(language, { year: "numeric", month: "short", day: "numeric" }) : "";
+
+// Errors from callWS are plain objects with code and message, not Error instances.
+const errorText = (err: unknown): string =>
+  err instanceof Error ? err.message : ((err as { message?: string })?.message ?? String(err));
 
 function warrantyText(a: Appliance): string {
   if (a.warranty_days_left === null || a.warranty_end === null) return "";
@@ -53,6 +66,10 @@ export class ApplianceBinderPanel extends LitElement {
   @state() private _busy = "";
   @state() private _error = "";
   @state() private _uploadType = "manual";
+  // undefined: form closed. null: adding. An appliance: editing it.
+  @state() private _editing: Appliance | null | undefined = undefined;
+  @state() private _confirm: Confirmation | null = null;
+  private _retryTimer = 0;
 
   private _unsubscribe?: Promise<() => void>;
   private _loaded = false;
@@ -133,6 +150,80 @@ export class ApplianceBinderPanel extends LitElement {
     nav .due {
       color: var(--warning-color, #c77700);
       font-size: 12px;
+    }
+    nav .tools {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 12px 16px 4px;
+    }
+    nav .tools button {
+      width: auto;
+      display: inline-block;
+    }
+    .title {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .title h1 {
+      flex: 1;
+    }
+    .dialog-scrim {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+      background: rgba(0, 0, 0, 0.4);
+    }
+    .dialog {
+      width: 100%;
+      max-width: 480px;
+      max-height: 90vh;
+      overflow: auto;
+      box-sizing: border-box;
+      background: var(--card-background-color);
+      border-radius: 8px;
+      padding: 20px 24px 16px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+    }
+    .dialog h2 {
+      font-size: 20px;
+      font-weight: 400;
+      margin: 0 0 12px;
+    }
+    .dialog ul {
+      margin: 8px 0 0;
+      padding-left: 20px;
+      color: var(--secondary-text-color);
+    }
+    .dialog .buttons {
+      display: flex;
+      gap: 8px;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+      margin-top: 20px;
+    }
+    .dialog .buttons .spacer {
+      flex: 1;
+    }
+    .dialog button {
+      font: inherit;
+      border-radius: 4px;
+      padding: 8px 16px;
+      cursor: pointer;
+      border: 1px solid var(--primary-color);
+      color: var(--primary-color);
+      background: none;
+    }
+    .dialog button.danger {
+      border-color: var(--error-color);
+      background: var(--error-color);
+      color: white;
     }
     main {
       flex: 1;
@@ -367,6 +458,7 @@ export class ApplianceBinderPanel extends LitElement {
     this._unsubscribe = undefined;
     this._loaded = false;
     window.clearInterval(this._resignTimer);
+    window.clearTimeout(this._retryTimer);
   }
 
   protected willUpdate(changed: Map<string, unknown>): void {
@@ -382,7 +474,8 @@ export class ApplianceBinderPanel extends LitElement {
     }
   }
 
-  private async _refresh(): Promise<void> {
+  private async _refresh(attempt = 0): Promise<void> {
+    window.clearTimeout(this._retryTimer);
     try {
       const [config, appliances] = await Promise.all([fetchConfig(this.hass), fetchAppliances(this.hass)]);
       this._config = config;
@@ -390,7 +483,11 @@ export class ApplianceBinderPanel extends LitElement {
       this._error = "";
       void this._loadThumbnails();
     } catch (err) {
-      this._error = err instanceof Error ? err.message : String(err);
+      if ((err as { code?: string }).code === "not_loaded" && attempt < RELOAD_RETRIES) {
+        this._retryTimer = window.setTimeout(() => void this._refresh(attempt + 1), RELOAD_RETRY_MS);
+        return;
+      }
+      this._error = errorText(err);
     }
   }
 
@@ -452,15 +549,59 @@ export class ApplianceBinderPanel extends LitElement {
     a.click();
   }
 
-  private async _delete(file: StoredFile): Promise<void> {
-    const label = file.kind === "photo" ? "this photo" : `"${file.original_name}"`;
-    if (!confirm(`Delete ${label}? This cannot be undone.`)) return;
+  private _delete(file: StoredFile): void {
+    this._confirm = {
+      title: file.kind === "photo" ? "Delete this photo?" : `Delete "${file.original_name}"?`,
+      body: "The file is removed from the binder right away. Download it first if you want to keep a copy.",
+      files: [],
+      downloadAll: null,
+      action: async () => {
+        await deleteFile(this.hass, file.file_id);
+        await this._refresh();
+      },
+    };
+  }
+
+  private _deleteAppliance(a: Appliance): void {
+    this._confirm = {
+      title: `Delete ${a.name}?`,
+      body: a.files.length
+        ? `Its device, entities and ${a.files.length === 1 ? "this file" : `these ${a.files.length} files`} are removed right away.`
+        : "Its device and entities are removed right away.",
+      files: a.files,
+      downloadAll: a.files.length ? a : null,
+      action: async () => {
+        await deleteAppliance(this.hass, a.appliance_id);
+        if (this._selectedId === a.appliance_id) this._select(null);
+        await this._refresh();
+      },
+    };
+  }
+
+  private async _runConfirmed(): Promise<void> {
+    const confirmation = this._confirm;
+    if (!confirmation || this._busy) return;
+    this._busy = "Deleting…";
     try {
-      await deleteFile(this.hass, file.file_id);
-      await this._refresh();
+      await confirmation.action();
+      this._confirm = null;
     } catch (err) {
-      this._error = err instanceof Error ? err.message : String(err);
+      this._error = errorText(err);
+      this._confirm = null;
+    } finally {
+      this._busy = "";
     }
+  }
+
+  private async _export(): Promise<void> {
+    const { url } = await signExport(this.hass);
+    this._navigate(this.hass.hassUrl(url));
+  }
+
+  private async _saved(event: CustomEvent<{ applianceId: string }>): Promise<void> {
+    this._editing = undefined;
+    await this._refresh();
+    if (this._selectedId !== event.detail.applianceId) this._select(event.detail.applianceId);
   }
 
   private async _upload(event: Event, documentType: string): Promise<void> {
@@ -476,7 +617,7 @@ export class ApplianceBinderPanel extends LitElement {
       }
       await this._refresh();
     } catch (err) {
-      this._error = err instanceof Error ? err.message : String(err);
+      this._error = errorText(err);
     } finally {
       this._busy = "";
       input.value = "";
@@ -518,23 +659,64 @@ export class ApplianceBinderPanel extends LitElement {
         ${showDetail ? this._renderDetail(selected) : nothing}
       </div>
       ${this._viewer ? this._renderViewer(this._viewer) : nothing}
+      ${this._editing !== undefined
+        ? html`<ab-appliance-form
+            .hass=${this.hass}
+            .appliance=${this._editing}
+            .areas=${this._config?.areas ?? []}
+            ?narrow=${this.narrow}
+            @saved=${this._saved}
+            @cancel=${() => { this._editing = undefined; }}
+          ></ab-appliance-form>`
+        : nothing}
+      ${this._confirm ? this._renderConfirm(this._confirm) : nothing}
     `;
   }
 
+  private _renderConfirm(c: Confirmation) {
+    return html`<div class="dialog-scrim" @click=${(e: Event) => { if (e.target === e.currentTarget && !this._busy) this._confirm = null; }}>
+      <div class="dialog" role="dialog" aria-labelledby="confirm-title">
+        <h2 id="confirm-title">${c.title}</h2>
+        <div>${c.body}</div>
+        ${c.files.length
+          ? html`<ul>
+              ${c.files.map((f) => html`<li>${f.original_name}${f.kind === "document" ? ` (${DOCUMENT_TYPES[f.document_type ?? "other"]})` : ""}</li>`)}
+            </ul>`
+          : nothing}
+        ${this._busy ? html`<div class="note" style="margin-top: 12px">${this._busy}</div>` : nothing}
+        <div class="buttons">
+          ${c.downloadAll ? html`<button @click=${() => this._downloadAll(c.downloadAll!)}>Download all</button>` : nothing}
+          <span class="spacer"></span>
+          <button @click=${() => { this._confirm = null; }} ?disabled=${!!this._busy}>Cancel</button>
+          <button class="danger" @click=${this._runConfirmed} ?disabled=${!!this._busy}>Delete</button>
+        </div>
+      </div>
+    </div>`;
+  }
+
   private _renderList() {
+    const canWrite = this._config?.can_write ?? false;
     const groups = new Map<string, Appliance[]>();
     for (const a of this._filtered) {
       const key = a.area_name ?? "No area";
       groups.set(key, [...(groups.get(key) ?? []), a]);
     }
+    const tools = html`<div class="tools">
+      ${canWrite ? html`<button class="action" @click=${() => { this._editing = null; }}>Add appliance</button>` : nothing}
+      ${this._appliances.length ? html`<button class="action" @click=${this._export}>Export binder</button>` : nothing}
+    </div>`;
     if (!this._appliances.length) {
       return html`<nav>
+        ${tools}
         <div class="empty">
-          No appliances yet.<br />Add one in Settings, Devices &amp; services, Appliance Binder.
+          ${canWrite
+            ? "No appliances yet."
+            : html`No appliances yet.<br />An administrator can add one in Settings, Devices &amp; services, Appliance Binder.`}
         </div>
       </nav>`;
     }
     return html`<nav>
+      ${tools}
       ${[...groups.entries()]
         .sort(([a], [b]) => (a === "No area" ? 1 : b === "No area" ? -1 : a.localeCompare(b)))
         .map(
@@ -569,8 +751,16 @@ export class ApplianceBinderPanel extends LitElement {
     return html`<main>
       ${this.narrow ? html`<button class="back" @click=${() => this._select(null)}>‹ All appliances</button>` : nothing}
       ${this._error ? html`<div class="note error">${this._error}</div>` : nothing}
-      ${this._busy ? html`<div class="note">${this._busy}</div>` : nothing}
-      <h1>${a.name}</h1>
+      ${this._busy && !this._confirm ? html`<div class="note">${this._busy}</div>` : nothing}
+      <div class="title">
+        <h1>${a.name}</h1>
+        ${canWrite
+          ? html`<span class="actions">
+              <button class="action" @click=${() => { this._editing = a; }}>Edit</button>
+              <button class="quiet danger" @click=${() => this._deleteAppliance(a)}>Delete</button>
+            </span>`
+          : nothing}
+      </div>
       <div class="subtitle">${[model, a.area_name].filter(Boolean).join(" · ")}</div>
       <dl>
         ${a.model_id ? html`<dt>Model number</dt><dd>${a.model_id}</dd>` : nothing}
