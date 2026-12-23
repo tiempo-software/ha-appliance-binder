@@ -39,6 +39,8 @@ Until the integration is listed in the Marketplace, add this repository's URL as
 2. Go to **Settings**, **Devices & services**, **Add integration**, and search for **Appliance Binder**. It asks nothing; one binder is created.
 3. **Appliance Binder** appears in the sidebar. Open it and use **Add appliance**, or add appliances from the integration's page in Settings.
 
+The page lists the appliances by area, as cards with their newest photo or as rows; **Cards** and **Rows** at the top switch between them, and the browser remembers the choice. Open an appliance to see its details, documents, photos and maintenance; the arrow in the header goes back to the list.
+
 Only one binder can be added.
 
 ## Adding an appliance
@@ -198,6 +200,7 @@ The plan has the full threat model.
 - [Notice Facile](https://github.com/noticefacile/ha-notice-facile): adds a link to the user manual on a device page by looking up brand and model in an online library. Works with appliances added here.
 - [Product Warranty](https://github.com/ImTiagoSousa/Warranty): warranty expiry tracking with receipt storage.
 - [Homebox Plus](https://github.com/NasserFuchs/ha-homebox-plus): Home Assistant front end for a separate Homebox inventory server.
+- [ha-manuals](https://github.com/a-legrand/ha-manuals): stores manuals as files or links and attaches them to existing Home Assistant devices and areas, with search by title, brand, model and tags. No entities, warranties or maintenance.
 
 ## Development
 

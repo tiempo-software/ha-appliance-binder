@@ -18385,15 +18385,22 @@ var gy = !1, _y = class extends pt {
 };
 P([M()], _y.prototype, "src", void 0), P([M()], _y.prototype, "staticUrl", void 0), P([M()], _y.prototype, "fileName", void 0), P([M()], _y.prototype, "downloadUrl", void 0), P([M()], _y.prototype, "linkUrl", void 0), P([N()], _y.prototype, "_doc", void 0), P([N()], _y.prototype, "_page", void 0), P([N()], _y.prototype, "_pageSize", void 0), P([N()], _y.prototype, "_pages", void 0), P([N()], _y.prototype, "_scale", void 0), P([N()], _y.prototype, "_error", void 0), P([N()], _y.prototype, "_query", void 0), P([N()], _y.prototype, "_matches", void 0), P([N()], _y.prototype, "_matchIndex", void 0), P([N()], _y.prototype, "_searching", void 0), customElements.get("ab-pdf-viewer") || customElements.define("ab-pdf-viewer", _y);
 // src/panel.ts
-var e2 = 6e4, t2 = 3e5, n2 = 500, r2 = 20, i2 = (e) => e instanceof Error ? e.message : e?.message ?? String(e), a2 = () => !!customElements.get("ha-menu-button"), o2 = "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z", s2 = (e) => e.warranty_days_left !== null && e.warranty_days_left >= 0 && e.warranty_days_left <= 30;
-function c2(e) {
+var e2 = 6e4, t2 = 3e5, n2 = 500, r2 = 20, i2 = (e) => e instanceof Error ? e.message : e?.message ?? String(e), a2 = () => !!customElements.get("ha-menu-button"), o2 = "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z", s2 = "appliance_binder.view", c2 = () => {
+	try {
+		return localStorage.getItem(s2) === "rows" ? "rows" : "cards";
+	} catch {
+		return "cards";
+	}
+}, l2 = "M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z", u2 = (e) => e.warranty_days_left !== null && e.warranty_days_left >= 0 && e.warranty_days_left <= 30;
+function d2(e) {
 	let t = dr(e);
-	return t?.due ? t : s2(e) ? {
+	return t?.due ? t : u2(e) ? {
 		text: lr(e),
 		due: !0
 	} : t;
 }
-function l2(e) {
+var f2 = (e) => e.files.filter((e) => e.kind === "photo").reduce((e, t) => !e || t.uploaded_at > e.uploaded_at ? t : e, null);
+function p2(e) {
 	if (!e) return null;
 	let t;
 	try {
@@ -18410,7 +18417,7 @@ function l2(e) {
 }
 var $ = class extends pt {
 	constructor(...e) {
-		super(...e), this.narrow = !1, this._appliances = [], this._config = null, this._selectedId = null, this._search = "", this._viewer = null, this._resignTimer = 0, this._photoUrls = /* @__PURE__ */ new Map(), this._busy = "", this._error = "", this._uploadType = "manual", this._editing = void 0, this._confirm = null, this._fileEdit = null, this._retryTimer = 0, this._loaded = !1;
+		super(...e), this.narrow = !1, this._appliances = [], this._config = null, this._selectedId = null, this._search = "", this._view = c2(), this._viewer = null, this._resignTimer = 0, this._photoUrls = /* @__PURE__ */ new Map(), this._busy = "", this._error = "", this._uploadType = "manual", this._editing = void 0, this._confirm = null, this._fileEdit = null, this._retryTimer = 0, this._loaded = !1;
 	}
 	static {
 		this.styles = o`
@@ -18422,12 +18429,13 @@ var $ = class extends pt {
       color: var(--primary-text-color);
       font-family: var(--ha-font-family-body, Roboto, sans-serif);
     }
-    header button.menu {
+    header button.menu,
+    header button.back {
       background: none;
       border: none;
       color: inherit;
       padding: 8px;
-      margin-right: 4px;
+      margin: 0 4px 0 -8px;
       cursor: pointer;
       display: flex;
     }
@@ -18452,104 +18460,161 @@ var $ = class extends pt {
       text-decoration: none;
       border-bottom: 1px solid currentColor;
     }
+    /* Drawn in the header's own text colour so it reads as a field on a light
+       header as well as a coloured one. */
     header input {
       font: inherit;
       padding: 6px 10px;
       border-radius: 4px;
-      border: none;
+      border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+      background: color-mix(in srgb, currentColor 6%, transparent);
+      color: inherit;
       min-width: 0;
       width: 220px;
     }
-    .body {
-      display: flex;
-      height: calc(100% - 56px);
-    }
-    nav {
-      width: 280px;
-      flex: none;
-      overflow: auto;
-      border-right: 1px solid var(--divider-color);
-      background: var(--card-background-color);
-    }
-    :host([narrow]) nav {
-      width: 100%;
-      border-right: none;
-    }
-    nav h2 {
-      font-size: 12px;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--secondary-text-color);
-      margin: 16px 16px 4px;
-    }
-    nav button {
-      display: flex;
-      flex-direction: column;
-      align-items: stretch;
-      gap: 2px;
-      width: 100%;
-      text-align: left;
-      font: inherit;
+    header input::placeholder {
       color: inherit;
-      background: none;
-      border: none;
-      padding: 10px 16px;
-      cursor: pointer;
+      opacity: 0.7;
     }
-    nav button:hover {
-      background: var(--secondary-background-color);
+    header input:focus {
+      outline: none;
+      border-color: currentColor;
     }
-    nav button[aria-current="true"] {
-      background: var(--secondary-background-color);
-      font-weight: 500;
+    .body {
+      height: calc(100% - 56px);
+      overflow: auto;
     }
-    nav .sub {
-      font-size: 12px;
-      font-weight: 400;
-      color: var(--secondary-text-color);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    nav .sub.due {
-      color: var(--warning-color, #c77700);
-    }
-    /* On a phone the list is the whole screen; only what needs attention gets a second line. */
-    :host([narrow]) nav .sub:not(.due) {
-      display: none;
-    }
-    nav .tools {
+    .toolbar {
       display: flex;
+      align-items: center;
       gap: 8px;
       flex-wrap: wrap;
-      padding: 12px 16px 4px;
+      margin-bottom: 8px;
     }
-    nav .tools button {
-      width: auto;
-      display: inline-block;
+    .toolbar .spacer {
+      flex: 1;
     }
-    nav .storage {
-      padding: 12px 16px 4px;
+    /* The binder's size, then how much of the disk's remaining room it takes. */
+    .storage {
+      display: flex;
+      align-items: center;
+      gap: 6px 16px;
+      flex-wrap: wrap;
+      margin-bottom: 20px;
       font-size: 13px;
       color: var(--secondary-text-color);
     }
-    nav .storage .total {
+    .storage .total {
       color: var(--primary-text-color);
     }
-    /* How full the disk is, counting only what is still free plus the
-       binder's own files: the bar fills as the binder uses up the room. */
-    nav .storage .bar {
+    .storage .bar {
+      width: 140px;
       height: 6px;
-      margin: 6px 0;
       border-radius: 3px;
       overflow: hidden;
       background: var(--divider-color);
     }
-    nav .storage .bar span {
+    .storage .bar span {
       display: block;
       height: 100%;
       min-width: 2px;
       background: var(--primary-color);
+    }
+    /* Cards or rows: two buttons that look like one control. */
+    .views {
+      display: inline-flex;
+      border: 1px solid var(--primary-color);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .views button {
+      font: inherit;
+      font-size: 13px;
+      padding: 6px 12px;
+      border: none;
+      background: none;
+      color: var(--primary-color);
+      cursor: pointer;
+    }
+    .views button + button {
+      border-left: 1px solid var(--primary-color);
+    }
+    .views button[aria-pressed="true"] {
+      background: var(--primary-color);
+      color: var(--text-primary-color, white);
+    }
+    .rows {
+      border-top: 1px solid var(--divider-color);
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      padding: 8px 4px;
+      border: none;
+      border-bottom: 1px solid var(--divider-color);
+      background: none;
+      font: inherit;
+      color: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+    .row:hover,
+    .row:focus-visible {
+      background: var(--secondary-background-color);
+    }
+    .row .thumb {
+      flex: none;
+      width: 48px;
+      height: 48px;
+      border-radius: 4px;
+      overflow: hidden;
+      background: var(--secondary-background-color);
+    }
+    .row .thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .row .text {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .row .text span,
+    .row .status {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .row .sub {
+      font-size: 13px;
+      color: var(--secondary-text-color);
+    }
+    .row .status {
+      flex: none;
+      max-width: 40%;
+    }
+    .row .sub.due {
+      color: var(--warning-color, #c77700);
+    }
+    /* On a phone the row has no room for a second column unless it needs attention. */
+    :host([narrow]) .row .status:not(.due) {
+      display: none;
+    }
+    .area {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--secondary-text-color);
+      margin: 20px 0 8px;
+    }
+    .area:first-of-type {
+      margin-top: 0;
     }
     .title {
       display: flex;
@@ -18643,24 +18708,84 @@ var $ = class extends pt {
       outline-offset: -1px;
     }
     main {
-      flex: 1;
-      overflow: auto;
       padding: 24px;
+      max-width: 1200px;
+    }
+    main.detail {
       max-width: 900px;
+    }
+    :host([narrow]) main {
+      padding: 16px;
     }
     .empty {
       padding: 48px 24px;
       color: var(--secondary-text-color);
       text-align: center;
     }
-    .back {
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+      gap: 16px;
+    }
+    /* Two cards across on a phone. */
+    :host([narrow]) .grid {
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 12px;
+    }
+    .card {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      text-align: left;
       font: inherit;
-      color: var(--primary-color);
-      background: none;
-      border: none;
+      color: inherit;
       padding: 0;
-      margin-bottom: 12px;
+      border: 1px solid var(--divider-color);
+      border-radius: var(--ha-card-border-radius, 12px);
+      background: var(--card-background-color);
+      overflow: hidden;
       cursor: pointer;
+    }
+    .card:hover,
+    .card:focus-visible {
+      border-color: var(--primary-color);
+    }
+    .card .image {
+      position: relative;
+      aspect-ratio: 4 / 3;
+      background: var(--secondary-background-color);
+      color: var(--secondary-text-color);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+    }
+    /* Absolute, so a tall photo cannot stretch the box past its aspect ratio. */
+    .card .image img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .card .text {
+      padding: 10px 12px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .card .text span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .card .text .sub {
+      font-size: 13px;
+      color: var(--secondary-text-color);
+    }
+    .card .text .sub.due {
+      color: var(--warning-color, #c77700);
     }
     main h1 {
       font-size: 24px;
@@ -18771,12 +18896,24 @@ var $ = class extends pt {
     .doc:last-child {
       border-bottom: 1px solid var(--divider-color);
     }
+    /* The name opens the document: it is the row's main action, so it reads as a link. */
     .doc .name {
       flex: 1;
       min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+      text-align: left;
+      font: inherit;
+      color: var(--primary-color);
+      background: none;
+      border: none;
+      padding: 4px 0;
+      cursor: pointer;
+    }
+    .doc .name:hover,
+    .doc .name:focus-visible {
+      text-decoration: underline;
     }
     .doc .meta {
       color: var(--secondary-text-color);
@@ -18895,25 +19032,25 @@ var $ = class extends pt {
 		}
 	}
 	async _loadThumbnails() {
-		let e = this._selected;
-		if (!e) return;
-		let t = new Map(this._photoUrls), n = Date.now();
-		for (let r of e.files.filter((e) => e.kind === "photo")) {
-			let e = t.get(r.file_id);
-			if (e && e.expires > n + e2) continue;
-			let { url: i, expires_in: a } = await nn(this.hass, r.file_id);
-			t.set(r.file_id, {
-				url: this.hass.hassUrl(i),
-				expires: n + a * 1e3
+		let e = this._selected, t;
+		t = e ? e.files.filter((e) => e.kind === "photo") : this._appliances.map(f2).filter((e) => e !== null);
+		let n = new Set(this._appliances.flatMap((e) => e.files.map((e) => e.file_id))), r = new Map([...this._photoUrls].filter(([e]) => n.has(e))), i = Date.now();
+		for (let e of t) {
+			let t = r.get(e.file_id);
+			if (t && t.expires > i + e2) continue;
+			let { url: n, expires_in: a } = await nn(this.hass, e.file_id);
+			r.set(e.file_id, {
+				url: this.hass.hassUrl(n),
+				expires: i + a * 1e3
 			});
 		}
-		this._photoUrls = t;
+		this._photoUrls = r;
 	}
 	get _selected() {
 		return this._appliances.find((e) => e.appliance_id === this._selectedId) ?? null;
 	}
 	_select(e) {
-		this._selectedId = e, this._photoUrls = /* @__PURE__ */ new Map();
+		this._selectedId = e;
 		let t = e ? `/${this.panel.url_path}/${e}` : `/${this.panel.url_path}`;
 		history.pushState(null, "", t), window.dispatchEvent(new CustomEvent("location-changed")), this._loadThumbnails();
 	}
@@ -19075,12 +19212,12 @@ var $ = class extends pt {
 		].filter(Boolean).some((t) => t.toLowerCase().includes(e))) : this._appliances;
 	}
 	render() {
-		let e = this._selected, t = !this.narrow || !e, n = !this.narrow || !!e;
+		let e = this._selected;
 		return A`
       <header>
-        ${this.narrow && !e ? this._renderMenuButton() : j}
+        ${e ? this._renderBackButton() : this.narrow ? this._renderMenuButton() : j}
         <h1>Appliance Binder</h1>
-        ${t ? A`<input
+        ${e ? j : A`<input
               type="search"
               placeholder="Search"
               aria-label="Search appliances"
@@ -19088,13 +19225,10 @@ var $ = class extends pt {
               @input=${(e) => {
 			this._search = e.target.value;
 		}}
-            />` : j}
+            />`}
         ${this._config?.help_url ? A`<a class="help" href=${this._config.help_url} target="_blank" rel="noopener noreferrer">Help</a>` : j}
       </header>
-      <div class="body">
-        ${t ? this._renderList() : j}
-        ${n ? this._renderDetail(e) : j}
-      </div>
+      <div class="body">${e ? this._renderDetail(e) : this._renderList()}</div>
       ${this._viewer ? this._renderViewer(this._viewer) : j}
       ${this._editing === void 0 ? j : A`<ab-appliance-form
             .hass=${this.hass}
@@ -19187,59 +19321,56 @@ var $ = class extends pt {
       <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d=${o2}></path></svg>
     </button>`;
 	}
+	_renderBackButton() {
+		return A`<button class="back" aria-label="All appliances" @click=${() => this._select(null)}>
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d=${l2}></path></svg>
+    </button>`;
+	}
 	_renderStorage(e) {
 		if (!e.files) return j;
 		let t = e.free_bytes === null ? null : e.bytes + e.free_bytes, n = t ? Math.min(100, e.bytes / t * 100) : null, r = [];
 		return e.documents && r.push(`${e.documents} ${e.documents === 1 ? "document" : "documents"}, ${ur(e.document_bytes)}`), e.photos && r.push(`${e.photos} ${e.photos === 1 ? "photo" : "photos"}, ${ur(e.photo_bytes)}`), A`<div class="storage">
-      <div><span class="total">${ur(e.bytes)}</span> in ${e.files} ${e.files === 1 ? "file" : "files"}</div>
-      <div>${r.join(" · ")}</div>
-      ${n !== null && e.free_bytes !== null ? A`<div class="bar" role="img" aria-label=${`${n.toFixed(1)}% of the disk's remaining space`}>
+      <span><span class="total">${ur(e.bytes)}</span> in ${e.files} ${e.files === 1 ? "file" : "files"}</span>
+      <span>${r.join(" · ")}</span>
+      ${n !== null && e.free_bytes !== null ? A`<span class="bar" role="img" aria-label=${`${n.toFixed(1)}% of the disk's remaining space`}>
               <span style=${`width:${n}%`}></span>
-            </div>
-            <div>${ur(e.free_bytes)} still free on the disk</div>` : j}
+            </span>
+            <span>${ur(e.free_bytes)} still free on the disk</span>` : j}
     </div>`;
 	}
 	_renderList() {
-		let e = this._config?.can_write ?? !1, t = /* @__PURE__ */ new Map();
-		for (let e of this._filtered) {
-			let n = e.area_name ?? "No area";
-			t.set(n, [...t.get(n) ?? [], e]);
-		}
-		let n = A`<div class="tools">
+		let e = this._config?.can_write ?? !1, t = A`<div class="toolbar">
       ${e ? A`<button class="action" @click=${() => {
 			this._editing = null;
 		}}>Add appliance</button>` : j}
       ${this._appliances.length ? A`<button class="action" @click=${this._export}>Export binder</button>` : j}
+      ${this._appliances.length ? A`<span class="spacer"></span>
+            <span class="views" role="group" aria-label="How appliances are listed">
+              <button aria-pressed=${this._view === "cards"} @click=${() => this._setView("cards")}>Cards</button>
+              <button aria-pressed=${this._view === "rows"} @click=${() => this._setView("rows")}>Rows</button>
+            </span>` : j}
     </div>`;
-		return this._appliances.length ? A`<nav>
-      ${n}
-      ${this._config ? this._renderStorage(this._config.storage) : j}
-      ${[...t.entries()].sort(([e], [t]) => e === "No area" ? 1 : t === "No area" ? -1 : e.localeCompare(t)).map(([e, t]) => A`
-            <h2>${e}</h2>
-            ${t.map((e) => A`
-                <button aria-current=${e.appliance_id === this._selectedId} @click=${() => this._select(e.appliance_id)}>
-                  <span>${e.name}</span>
-                  ${(() => {
-			let t = c2(e);
-			return t ? A`<span class="sub ${t.due ? "due" : ""}">${t.text}</span>` : j;
-		})()}
-                </button>
-              `)}
-          `)}
-    </nav>` : A`<nav>
-        ${n}
+		if (!this._appliances.length) return A`<main>
+        ${t}
         <div class="empty">
           ${e ? "No appliances yet." : A`No appliances yet.<br />An administrator can add one.`}
         </div>
-      </nav>`;
+      </main>`;
+		let n = /* @__PURE__ */ new Map();
+		for (let e of this._filtered) {
+			let t = e.area_name ?? "No area";
+			n.set(t, [...n.get(t) ?? [], e]);
+		}
+		return A`<main>
+      ${t}
+      ${this._config ? this._renderStorage(this._config.storage) : j}
+      ${this._error ? A`<div class="note error">${this._error}</div>` : j}
+      ${n.size ? [...n.entries()].sort(([e], [t]) => e === "No area" ? 1 : t === "No area" ? -1 : e.localeCompare(t)).map(([e, t]) => A`<h2 class="area">${e}</h2>${this._view === "rows" ? this._renderRows(t) : this._renderGrid(t)}`) : A`<div class="empty">No appliances match.</div>`}
+    </main>`;
 	}
 	_renderDetail(e) {
-		if (!e) return A`<main>
-        <div class="empty">${this._appliances.length ? "Select an appliance." : ""}</div>
-      </main>`;
 		let t = this._config?.can_write ?? !1, n = e.files.filter((e) => e.kind === "document"), r = e.files.filter((e) => e.kind === "photo"), i = this.hass.language, a = [e.manufacturer, e.model].filter(Boolean).join(" ");
-		return A`<main>
-      ${this.narrow ? A`<button class="back" @click=${() => this._select(null)}>All appliances</button>` : j}
+		return A`<main class="detail">
       ${this._error ? A`<div class="note error">${this._error}</div>` : j}
       ${this._busy && !this._confirm && !this._fileEdit ? A`<div class="note">${this._busy}</div>` : j}
       <div class="title">
@@ -19258,7 +19389,7 @@ var $ = class extends pt {
         ${e.purchase_date ? A`<dt>Purchased</dt><dd>${sr(e.purchase_date, i)}${e.retailer ? ` from ${e.retailer}` : ""}${e.purchase_price === null ? "" : ` for ${e.purchase_price.toLocaleString(i)}`}</dd>` : j}
         ${e.warranty_end ? A`<dt>Warranty</dt><dd>${sr(e.warranty_end, i)}. ${lr(e)}</dd>` : j}
         ${(() => {
-			let t = l2(e.website);
+			let t = p2(e.website);
 			return t ? A`<dt>Website</dt><dd><a href=${t.href} target="_blank" rel="noopener noreferrer">${t.label}</a></dd>` : j;
 		})()}
         ${e.files.length ? A`<dt>Storage</dt><dd>${ur(e.storage.bytes)} in ${e.storage.files} ${e.storage.files === 1 ? "file" : "files"}</dd>` : j}
@@ -19295,9 +19426,8 @@ var $ = class extends pt {
         </h2>
         ${n.length ? n.map((e) => A`
                 <div class="doc">
-                  <span class="name" title=${e.original_name}>${e.original_name}</span>
+                  <button class="name" title=${e.original_name} @click=${() => this._open(e)}>${e.original_name}</button>
                   <span class="meta">${er[e.document_type ?? "other"]} · ${ur(e.size)}</span>
-                  <button class="quiet" @click=${() => this._open(e)}>Open</button>
                   <button class="quiet" @click=${() => this._download(e)}>Download</button>
                   ${t ? A`<button class="quiet" @click=${() => this._editFile(e)}>Rename</button>` : j}
                   ${t ? A`<button class="quiet danger" @click=${() => this._delete(e)}>Delete</button>` : j}
@@ -19324,6 +19454,44 @@ var $ = class extends pt {
             </div>` : A`<div style="color: var(--secondary-text-color)">No photos.</div>`}
       </section>
     </main>`;
+	}
+	_setView(e) {
+		this._view = e;
+		try {
+			localStorage.setItem(s2, e);
+		} catch {}
+	}
+	_renderRows(e) {
+		return A`<div class="rows">
+      ${e.map((e) => {
+			let t = f2(e), n = t ? this._photoUrls.get(t.file_id)?.url : void 0, r = [e.manufacturer, e.model].filter(Boolean).join(" "), i = d2(e);
+			return A`<button class="row" @click=${() => this._select(e.appliance_id)}>
+          <span class="thumb">${n ? A`<img src=${n} alt="" loading="lazy" />` : j}</span>
+          <span class="text">
+            <span>${e.name}</span>
+            ${r ? A`<span class="sub">${r}</span>` : j}
+          </span>
+          ${i ? A`<span class="sub status ${i.due ? "due" : ""}">${i.text}</span>` : j}
+        </button>`;
+		})}
+    </div>`;
+	}
+	_renderGrid(e) {
+		return A`<div class="grid">
+      ${e.map((e) => {
+			let t = f2(e), n = t ? this._photoUrls.get(t.file_id)?.url : void 0, r = [e.manufacturer, e.model].filter(Boolean).join(" "), i = d2(e);
+			return A`<button class="card" @click=${() => this._select(e.appliance_id)}>
+          <div class="image">
+            ${n ? A`<img src=${n} alt="" loading="lazy" />` : _n[e.category] ?? ""}
+          </div>
+          <div class="text">
+            <span>${e.name}</span>
+            ${r ? A`<span class="sub">${r}</span>` : j}
+            ${i ? A`<span class="sub ${i.due ? "due" : ""}">${i.text}</span>` : j}
+          </div>
+        </button>`;
+		})}
+    </div>`;
 	}
 	_renderViewer(e) {
 		let t = this.panel.config?.static_url ?? "/appliance_binder_static";
@@ -19353,5 +19521,5 @@ var $ = class extends pt {
     </div>`;
 	}
 };
-P([M({ attribute: !1 })], $.prototype, "hass", void 0), P([M({ type: Boolean })], $.prototype, "narrow", void 0), P([M({ attribute: !1 })], $.prototype, "route", void 0), P([M({ attribute: !1 })], $.prototype, "panel", void 0), P([N()], $.prototype, "_appliances", void 0), P([N()], $.prototype, "_config", void 0), P([N()], $.prototype, "_selectedId", void 0), P([N()], $.prototype, "_search", void 0), P([N()], $.prototype, "_viewer", void 0), P([N()], $.prototype, "_photoUrls", void 0), P([N()], $.prototype, "_busy", void 0), P([N()], $.prototype, "_error", void 0), P([N()], $.prototype, "_uploadType", void 0), P([N()], $.prototype, "_editing", void 0), P([N()], $.prototype, "_confirm", void 0), P([N()], $.prototype, "_fileEdit", void 0), customElements.get("appliance-binder-panel") || customElements.define("appliance-binder-panel", $);
+P([M({ attribute: !1 })], $.prototype, "hass", void 0), P([M({ type: Boolean })], $.prototype, "narrow", void 0), P([M({ attribute: !1 })], $.prototype, "route", void 0), P([M({ attribute: !1 })], $.prototype, "panel", void 0), P([N()], $.prototype, "_appliances", void 0), P([N()], $.prototype, "_config", void 0), P([N()], $.prototype, "_selectedId", void 0), P([N()], $.prototype, "_search", void 0), P([N()], $.prototype, "_view", void 0), P([N()], $.prototype, "_viewer", void 0), P([N()], $.prototype, "_photoUrls", void 0), P([N()], $.prototype, "_busy", void 0), P([N()], $.prototype, "_error", void 0), P([N()], $.prototype, "_uploadType", void 0), P([N()], $.prototype, "_editing", void 0), P([N()], $.prototype, "_confirm", void 0), P([N()], $.prototype, "_fileEdit", void 0), customElements.get("appliance-binder-panel") || customElements.define("appliance-binder-panel", $);
 export { $ as ApplianceBinderPanel };

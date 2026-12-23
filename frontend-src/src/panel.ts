@@ -14,7 +14,7 @@ import {
 } from "./api";
 import "./appliance-form";
 import { formatBytes, formatDate, nextTaskLine, warrantyText } from "./format";
-import { DOCUMENT_TYPES } from "./labels";
+import { CATEGORY_LABELS, DOCUMENT_TYPES } from "./labels";
 import "./maintenance";
 import "./pdf-viewer";
 import type { Appliance, BinderConfig, FileFields, HomeAssistant, MaintenanceTask, PanelInfo, Route, StorageUsage, StoredFile } from "./types";
@@ -62,6 +62,18 @@ const errorText = (err: unknown): string =>
 // there; otherwise a plain button that asks the frontend to open the sidebar.
 const hasMenuButton = () => Boolean(customElements.get("ha-menu-button"));
 const MENU_ICON = "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z";
+// How the appliances are listed; remembered in this browser.
+type ListView = "cards" | "rows";
+const VIEW_KEY = "appliance_binder.view";
+const storedView = (): ListView => {
+  try {
+    return localStorage.getItem(VIEW_KEY) === "rows" ? "rows" : "cards";
+  } catch {
+    return "cards";
+  }
+};
+
+const BACK_ICON = "M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z";
 
 const warrantyEndingSoon = (a: Appliance): boolean =>
   a.warranty_days_left !== null && a.warranty_days_left >= 0 && a.warranty_days_left <= 30;
@@ -77,6 +89,10 @@ function listLine(a: Appliance): { text: string; due: boolean } | null {
   if (warrantyEndingSoon(a)) return { text: warrantyText(a), due: true };
   return next;
 }
+
+/** The appliance's image: its newest photo, if it has one. */
+const newestPhoto = (a: Appliance): StoredFile | null =>
+  a.files.filter((f) => f.kind === "photo").reduce<StoredFile | null>((best, f) => (!best || f.uploaded_at > best.uploaded_at ? f : best), null);
 
 /** A website only if it is an http(s) address the browser can parse; shown without the scheme. */
 function websiteLink(value: string | null): { href: string; label: string } | null {
@@ -102,6 +118,7 @@ export class ApplianceBinderPanel extends LitElement {
   @state() private _config: BinderConfig | null = null;
   @state() private _selectedId: string | null = null;
   @state() private _search = "";
+  @state() private _view: ListView = storedView();
   @state() private _viewer: Viewer | null = null;
   private _resignTimer = 0;
   @state() private _photoUrls = new Map<string, { url: string; expires: number }>();
@@ -126,12 +143,13 @@ export class ApplianceBinderPanel extends LitElement {
       color: var(--primary-text-color);
       font-family: var(--ha-font-family-body, Roboto, sans-serif);
     }
-    header button.menu {
+    header button.menu,
+    header button.back {
       background: none;
       border: none;
       color: inherit;
       padding: 8px;
-      margin-right: 4px;
+      margin: 0 4px 0 -8px;
       cursor: pointer;
       display: flex;
     }
@@ -156,104 +174,161 @@ export class ApplianceBinderPanel extends LitElement {
       text-decoration: none;
       border-bottom: 1px solid currentColor;
     }
+    /* Drawn in the header's own text colour so it reads as a field on a light
+       header as well as a coloured one. */
     header input {
       font: inherit;
       padding: 6px 10px;
       border-radius: 4px;
-      border: none;
+      border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+      background: color-mix(in srgb, currentColor 6%, transparent);
+      color: inherit;
       min-width: 0;
       width: 220px;
     }
-    .body {
-      display: flex;
-      height: calc(100% - 56px);
-    }
-    nav {
-      width: 280px;
-      flex: none;
-      overflow: auto;
-      border-right: 1px solid var(--divider-color);
-      background: var(--card-background-color);
-    }
-    :host([narrow]) nav {
-      width: 100%;
-      border-right: none;
-    }
-    nav h2 {
-      font-size: 12px;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--secondary-text-color);
-      margin: 16px 16px 4px;
-    }
-    nav button {
-      display: flex;
-      flex-direction: column;
-      align-items: stretch;
-      gap: 2px;
-      width: 100%;
-      text-align: left;
-      font: inherit;
+    header input::placeholder {
       color: inherit;
-      background: none;
-      border: none;
-      padding: 10px 16px;
-      cursor: pointer;
+      opacity: 0.7;
     }
-    nav button:hover {
-      background: var(--secondary-background-color);
+    header input:focus {
+      outline: none;
+      border-color: currentColor;
     }
-    nav button[aria-current="true"] {
-      background: var(--secondary-background-color);
-      font-weight: 500;
+    .body {
+      height: calc(100% - 56px);
+      overflow: auto;
     }
-    nav .sub {
-      font-size: 12px;
-      font-weight: 400;
-      color: var(--secondary-text-color);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    nav .sub.due {
-      color: var(--warning-color, #c77700);
-    }
-    /* On a phone the list is the whole screen; only what needs attention gets a second line. */
-    :host([narrow]) nav .sub:not(.due) {
-      display: none;
-    }
-    nav .tools {
+    .toolbar {
       display: flex;
+      align-items: center;
       gap: 8px;
       flex-wrap: wrap;
-      padding: 12px 16px 4px;
+      margin-bottom: 8px;
     }
-    nav .tools button {
-      width: auto;
-      display: inline-block;
+    .toolbar .spacer {
+      flex: 1;
     }
-    nav .storage {
-      padding: 12px 16px 4px;
+    /* The binder's size, then how much of the disk's remaining room it takes. */
+    .storage {
+      display: flex;
+      align-items: center;
+      gap: 6px 16px;
+      flex-wrap: wrap;
+      margin-bottom: 20px;
       font-size: 13px;
       color: var(--secondary-text-color);
     }
-    nav .storage .total {
+    .storage .total {
       color: var(--primary-text-color);
     }
-    /* How full the disk is, counting only what is still free plus the
-       binder's own files: the bar fills as the binder uses up the room. */
-    nav .storage .bar {
+    .storage .bar {
+      width: 140px;
       height: 6px;
-      margin: 6px 0;
       border-radius: 3px;
       overflow: hidden;
       background: var(--divider-color);
     }
-    nav .storage .bar span {
+    .storage .bar span {
       display: block;
       height: 100%;
       min-width: 2px;
       background: var(--primary-color);
+    }
+    /* Cards or rows: two buttons that look like one control. */
+    .views {
+      display: inline-flex;
+      border: 1px solid var(--primary-color);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .views button {
+      font: inherit;
+      font-size: 13px;
+      padding: 6px 12px;
+      border: none;
+      background: none;
+      color: var(--primary-color);
+      cursor: pointer;
+    }
+    .views button + button {
+      border-left: 1px solid var(--primary-color);
+    }
+    .views button[aria-pressed="true"] {
+      background: var(--primary-color);
+      color: var(--text-primary-color, white);
+    }
+    .rows {
+      border-top: 1px solid var(--divider-color);
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      padding: 8px 4px;
+      border: none;
+      border-bottom: 1px solid var(--divider-color);
+      background: none;
+      font: inherit;
+      color: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+    .row:hover,
+    .row:focus-visible {
+      background: var(--secondary-background-color);
+    }
+    .row .thumb {
+      flex: none;
+      width: 48px;
+      height: 48px;
+      border-radius: 4px;
+      overflow: hidden;
+      background: var(--secondary-background-color);
+    }
+    .row .thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .row .text {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .row .text span,
+    .row .status {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .row .sub {
+      font-size: 13px;
+      color: var(--secondary-text-color);
+    }
+    .row .status {
+      flex: none;
+      max-width: 40%;
+    }
+    .row .sub.due {
+      color: var(--warning-color, #c77700);
+    }
+    /* On a phone the row has no room for a second column unless it needs attention. */
+    :host([narrow]) .row .status:not(.due) {
+      display: none;
+    }
+    .area {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--secondary-text-color);
+      margin: 20px 0 8px;
+    }
+    .area:first-of-type {
+      margin-top: 0;
     }
     .title {
       display: flex;
@@ -347,24 +422,84 @@ export class ApplianceBinderPanel extends LitElement {
       outline-offset: -1px;
     }
     main {
-      flex: 1;
-      overflow: auto;
       padding: 24px;
+      max-width: 1200px;
+    }
+    main.detail {
       max-width: 900px;
+    }
+    :host([narrow]) main {
+      padding: 16px;
     }
     .empty {
       padding: 48px 24px;
       color: var(--secondary-text-color);
       text-align: center;
     }
-    .back {
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+      gap: 16px;
+    }
+    /* Two cards across on a phone. */
+    :host([narrow]) .grid {
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 12px;
+    }
+    .card {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      text-align: left;
       font: inherit;
-      color: var(--primary-color);
-      background: none;
-      border: none;
+      color: inherit;
       padding: 0;
-      margin-bottom: 12px;
+      border: 1px solid var(--divider-color);
+      border-radius: var(--ha-card-border-radius, 12px);
+      background: var(--card-background-color);
+      overflow: hidden;
       cursor: pointer;
+    }
+    .card:hover,
+    .card:focus-visible {
+      border-color: var(--primary-color);
+    }
+    .card .image {
+      position: relative;
+      aspect-ratio: 4 / 3;
+      background: var(--secondary-background-color);
+      color: var(--secondary-text-color);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+    }
+    /* Absolute, so a tall photo cannot stretch the box past its aspect ratio. */
+    .card .image img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .card .text {
+      padding: 10px 12px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .card .text span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .card .text .sub {
+      font-size: 13px;
+      color: var(--secondary-text-color);
+    }
+    .card .text .sub.due {
+      color: var(--warning-color, #c77700);
     }
     main h1 {
       font-size: 24px;
@@ -475,12 +610,24 @@ export class ApplianceBinderPanel extends LitElement {
     .doc:last-child {
       border-bottom: 1px solid var(--divider-color);
     }
+    /* The name opens the document: it is the row's main action, so it reads as a link. */
     .doc .name {
       flex: 1;
       min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+      text-align: left;
+      font: inherit;
+      color: var(--primary-color);
+      background: none;
+      border: none;
+      padding: 4px 0;
+      cursor: pointer;
+    }
+    .doc .name:hover,
+    .doc .name:focus-visible {
+      text-decoration: underline;
     }
     .doc .meta {
       color: var(--secondary-text-color);
@@ -621,13 +768,23 @@ export class ApplianceBinderPanel extends LitElement {
     }
   }
 
-  /** Sign (or re-sign) the thumbnail URLs of the selected appliance's photos. */
+  /**
+   * Sign (or re-sign) the URLs of the photos on screen: every photo of the
+   * selected appliance, or the newest photo of each appliance for the grid.
+   */
   private async _loadThumbnails(): Promise<void> {
     const selected = this._selected;
-    if (!selected) return;
-    const urls = new Map(this._photoUrls);
+    let photos: StoredFile[];
+    if (selected) {
+      photos = selected.files.filter((f) => f.kind === "photo");
+    } else {
+      photos = this._appliances.map(newestPhoto).filter((f): f is StoredFile => f !== null);
+    }
+    // Keep what is still on file; drop URLs of photos that were deleted.
+    const known = new Set(this._appliances.flatMap((a) => a.files.map((f) => f.file_id)));
+    const urls = new Map([...this._photoUrls].filter(([id]) => known.has(id)));
     const now = Date.now();
-    for (const photo of selected.files.filter((f) => f.kind === "photo")) {
+    for (const photo of photos) {
       const current = urls.get(photo.file_id);
       if (current && current.expires > now + SIGNED_URL_MARGIN_MS) continue;
       const { url, expires_in } = await signFile(this.hass, photo.file_id);
@@ -642,7 +799,6 @@ export class ApplianceBinderPanel extends LitElement {
 
   private _select(id: string | null): void {
     this._selectedId = id;
-    this._photoUrls = new Map();
     const path = id ? `/${this.panel.url_path}/${id}` : `/${this.panel.url_path}`;
     history.pushState(null, "", path);
     window.dispatchEvent(new CustomEvent("location-changed"));
@@ -828,13 +984,11 @@ export class ApplianceBinderPanel extends LitElement {
 
   protected render() {
     const selected = this._selected;
-    const showList = !this.narrow || !selected;
-    const showDetail = !this.narrow || !!selected;
     return html`
       <header>
-        ${this.narrow && !selected ? this._renderMenuButton() : nothing}
+        ${selected ? this._renderBackButton() : this.narrow ? this._renderMenuButton() : nothing}
         <h1>Appliance Binder</h1>
-        ${showList
+        ${!selected
           ? html`<input
               type="search"
               placeholder="Search"
@@ -847,10 +1001,7 @@ export class ApplianceBinderPanel extends LitElement {
           ? html`<a class="help" href=${this._config.help_url} target="_blank" rel="noopener noreferrer">Help</a>`
           : nothing}
       </header>
-      <div class="body">
-        ${showList ? this._renderList() : nothing}
-        ${showDetail ? this._renderDetail(selected) : nothing}
-      </div>
+      <div class="body">${selected ? this._renderDetail(selected) : this._renderList()}</div>
       ${this._viewer ? this._renderViewer(this._viewer) : nothing}
       ${this._editing !== undefined
         ? html`<ab-appliance-form
@@ -931,6 +1082,12 @@ export class ApplianceBinderPanel extends LitElement {
     </button>`;
   }
 
+  private _renderBackButton() {
+    return html`<button class="back" aria-label="All appliances" @click=${() => this._select(null)}>
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d=${BACK_ICON}></path></svg>
+    </button>`;
+  }
+
   private _renderStorage(storage: StorageUsage) {
     if (!storage.files) return nothing;
     const room = storage.free_bytes !== null ? storage.bytes + storage.free_bytes : null;
@@ -939,75 +1096,64 @@ export class ApplianceBinderPanel extends LitElement {
     if (storage.documents) parts.push(`${storage.documents} ${storage.documents === 1 ? "document" : "documents"}, ${formatBytes(storage.document_bytes)}`);
     if (storage.photos) parts.push(`${storage.photos} ${storage.photos === 1 ? "photo" : "photos"}, ${formatBytes(storage.photo_bytes)}`);
     return html`<div class="storage">
-      <div><span class="total">${formatBytes(storage.bytes)}</span> in ${storage.files} ${storage.files === 1 ? "file" : "files"}</div>
-      <div>${parts.join(" · ")}</div>
+      <span><span class="total">${formatBytes(storage.bytes)}</span> in ${storage.files} ${storage.files === 1 ? "file" : "files"}</span>
+      <span>${parts.join(" · ")}</span>
       ${share !== null && storage.free_bytes !== null
-        ? html`<div class="bar" role="img" aria-label=${`${share.toFixed(1)}% of the disk's remaining space`}>
+        ? html`<span class="bar" role="img" aria-label=${`${share.toFixed(1)}% of the disk's remaining space`}>
               <span style=${`width:${share}%`}></span>
-            </div>
-            <div>${formatBytes(storage.free_bytes)} still free on the disk</div>`
+            </span>
+            <span>${formatBytes(storage.free_bytes)} still free on the disk</span>`
         : nothing}
     </div>`;
   }
 
   private _renderList() {
     const canWrite = this._config?.can_write ?? false;
-    const groups = new Map<string, Appliance[]>();
-    for (const a of this._filtered) {
-      const key = a.area_name ?? "No area";
-      groups.set(key, [...(groups.get(key) ?? []), a]);
-    }
-    const tools = html`<div class="tools">
+    const toolbar = html`<div class="toolbar">
       ${canWrite ? html`<button class="action" @click=${() => { this._editing = null; }}>Add appliance</button>` : nothing}
       ${this._appliances.length ? html`<button class="action" @click=${this._export}>Export binder</button>` : nothing}
+      ${this._appliances.length
+        ? html`<span class="spacer"></span>
+            <span class="views" role="group" aria-label="How appliances are listed">
+              <button aria-pressed=${this._view === "cards"} @click=${() => this._setView("cards")}>Cards</button>
+              <button aria-pressed=${this._view === "rows"} @click=${() => this._setView("rows")}>Rows</button>
+            </span>`
+        : nothing}
     </div>`;
     if (!this._appliances.length) {
-      return html`<nav>
-        ${tools}
+      return html`<main>
+        ${toolbar}
         <div class="empty">
           ${canWrite
             ? "No appliances yet."
             : html`No appliances yet.<br />An administrator can add one.`}
         </div>
-      </nav>`;
-    }
-    return html`<nav>
-      ${tools}
-      ${this._config ? this._renderStorage(this._config.storage) : nothing}
-      ${[...groups.entries()]
-        .sort(([a], [b]) => (a === "No area" ? 1 : b === "No area" ? -1 : a.localeCompare(b)))
-        .map(
-          ([area, items]) => html`
-            <h2>${area}</h2>
-            ${items.map(
-              (a) => html`
-                <button aria-current=${a.appliance_id === this._selectedId} @click=${() => this._select(a.appliance_id)}>
-                  <span>${a.name}</span>
-                  ${(() => {
-                    const line = listLine(a);
-                    return line ? html`<span class="sub ${line.due ? "due" : ""}">${line.text}</span>` : nothing;
-                  })()}
-                </button>
-              `,
-            )}
-          `,
-        )}
-    </nav>`;
-  }
-
-  private _renderDetail(a: Appliance | null) {
-    if (!a) {
-      return html`<main>
-        <div class="empty">${this._appliances.length ? "Select an appliance." : ""}</div>
       </main>`;
     }
+    const groups = new Map<string, Appliance[]>();
+    for (const a of this._filtered) {
+      const key = a.area_name ?? "No area";
+      groups.set(key, [...(groups.get(key) ?? []), a]);
+    }
+    return html`<main>
+      ${toolbar}
+      ${this._config ? this._renderStorage(this._config.storage) : nothing}
+      ${this._error ? html`<div class="note error">${this._error}</div>` : nothing}
+      ${groups.size
+        ? [...groups.entries()]
+            .sort(([a], [b]) => (a === "No area" ? 1 : b === "No area" ? -1 : a.localeCompare(b)))
+            .map(([area, items]) => html`<h2 class="area">${area}</h2>${this._view === "rows" ? this._renderRows(items) : this._renderGrid(items)}`)
+        : html`<div class="empty">No appliances match.</div>`}
+    </main>`;
+  }
+
+  private _renderDetail(a: Appliance) {
     const canWrite = this._config?.can_write ?? false;
     const docs = a.files.filter((f) => f.kind === "document");
     const photos = a.files.filter((f) => f.kind === "photo");
     const lang = this.hass.language;
     const model = [a.manufacturer, a.model].filter(Boolean).join(" ");
-    return html`<main>
-      ${this.narrow ? html`<button class="back" @click=${() => this._select(null)}>All appliances</button>` : nothing}
+    return html`<main class="detail">
       ${this._error ? html`<div class="note error">${this._error}</div>` : nothing}
       ${this._busy && !this._confirm && !this._fileEdit ? html`<div class="note">${this._busy}</div>` : nothing}
       <div class="title">
@@ -1075,9 +1221,8 @@ export class ApplianceBinderPanel extends LitElement {
           ? docs.map(
               (f) => html`
                 <div class="doc">
-                  <span class="name" title=${f.original_name}>${f.original_name}</span>
+                  <button class="name" title=${f.original_name} @click=${() => this._open(f)}>${f.original_name}</button>
                   <span class="meta">${DOCUMENT_TYPES[f.document_type ?? "other"]} · ${formatBytes(f.size)}</span>
-                  <button class="quiet" @click=${() => this._open(f)}>Open</button>
                   <button class="quiet" @click=${() => this._download(f)}>Download</button>
                   ${canWrite ? html`<button class="quiet" @click=${() => this._editFile(f)}>Rename</button>` : nothing}
                   ${canWrite ? html`<button class="quiet danger" @click=${() => this._delete(f)}>Delete</button>` : nothing}
@@ -1114,6 +1259,58 @@ export class ApplianceBinderPanel extends LitElement {
           : html`<div style="color: var(--secondary-text-color)">No photos.</div>`}
       </section>
     </main>`;
+  }
+
+  private _setView(view: ListView): void {
+    this._view = view;
+    try {
+      localStorage.setItem(VIEW_KEY, view);
+    } catch {
+      // Private browsing or a full store: the choice lasts until the page is closed.
+    }
+  }
+
+  /** Appliances as rows: a small photo, the name and model, and what needs attention. */
+  private _renderRows(items: Appliance[]) {
+    return html`<div class="rows">
+      ${items.map((a) => {
+        const photo = newestPhoto(a);
+        const url = photo ? this._photoUrls.get(photo.file_id)?.url : undefined;
+        const model = [a.manufacturer, a.model].filter(Boolean).join(" ");
+        const line = listLine(a);
+        return html`<button class="row" @click=${() => this._select(a.appliance_id)}>
+          <span class="thumb">${url ? html`<img src=${url} alt="" loading="lazy" />` : nothing}</span>
+          <span class="text">
+            <span>${a.name}</span>
+            ${model ? html`<span class="sub">${model}</span>` : nothing}
+          </span>
+          ${line ? html`<span class="sub status ${line.due ? "due" : ""}">${line.text}</span>` : nothing}
+        </button>`;
+      })}
+    </div>`;
+  }
+
+  /** Appliances as cards: photo, name, model and area, and what needs attention. */
+  private _renderGrid(items: Appliance[]) {
+    return html`<div class="grid">
+      ${items.map((a) => {
+        const photo = newestPhoto(a);
+        const url = photo ? this._photoUrls.get(photo.file_id)?.url : undefined;
+        // The area is the heading above the card, so the card says only what the appliance is.
+        const model = [a.manufacturer, a.model].filter(Boolean).join(" ");
+        const line = listLine(a);
+        return html`<button class="card" @click=${() => this._select(a.appliance_id)}>
+          <div class="image">
+            ${url ? html`<img src=${url} alt="" loading="lazy" />` : (CATEGORY_LABELS[a.category] ?? "")}
+          </div>
+          <div class="text">
+            <span>${a.name}</span>
+            ${model ? html`<span class="sub">${model}</span>` : nothing}
+            ${line ? html`<span class="sub ${line.due ? "due" : ""}">${line.text}</span>` : nothing}
+          </div>
+        </button>`;
+      })}
+    </div>`;
   }
 
   private _renderViewer(viewer: Viewer) {
