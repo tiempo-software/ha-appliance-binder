@@ -18446,6 +18446,12 @@ var $ = class extends pt {
       margin: 0;
       flex: 1;
     }
+    header a.help {
+      color: inherit;
+      font-size: 14px;
+      text-decoration: none;
+      border-bottom: 1px solid currentColor;
+    }
     header input {
       font: inherit;
       padding: 6px 10px;
@@ -19083,6 +19089,7 @@ var $ = class extends pt {
 			this._search = e.target.value;
 		}}
             />` : j}
+        ${this._config?.help_url ? A`<a class="help" href=${this._config.help_url} target="_blank" rel="noopener noreferrer">Help</a>` : j}
       </header>
       <div class="body">
         ${t ? this._renderList() : j}

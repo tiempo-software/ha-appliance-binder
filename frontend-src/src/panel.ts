@@ -150,6 +150,12 @@ export class ApplianceBinderPanel extends LitElement {
       margin: 0;
       flex: 1;
     }
+    header a.help {
+      color: inherit;
+      font-size: 14px;
+      text-decoration: none;
+      border-bottom: 1px solid currentColor;
+    }
     header input {
       font: inherit;
       padding: 6px 10px;
@@ -836,6 +842,9 @@ export class ApplianceBinderPanel extends LitElement {
               .value=${this._search}
               @input=${(e: Event) => { this._search = (e.target as HTMLInputElement).value; }}
             />`
+          : nothing}
+        ${this._config?.help_url
+          ? html`<a class="help" href=${this._config.help_url} target="_blank" rel="noopener noreferrer">Help</a>`
           : nothing}
       </header>
       <div class="body">

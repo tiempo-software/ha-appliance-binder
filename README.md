@@ -6,6 +6,14 @@ A Home Assistant integration for the appliances that have no network connection:
 > **Status:** phases 1 to 5 are built, pass their tests, and have been checked end to end in a live Home Assistant 2026.12.3. Not yet tried in the Companion apps. Not yet listed in the Marketplace. The implementation plan and what shipped so far are in [docs/planning/appliance-binder.md](docs/planning/appliance-binder.md); development notes are in [docs/development.md](docs/development.md).
 <!-- ha-marketplace:exclude-end -->
 
+## Help
+
+This page is the integration's documentation. **Help** in the Appliance Binder sidebar page opens it, and so does **Documentation** in the menu of the integration's page under **Settings**, **Devices & services**.
+
+- Something is not working: see [Troubleshooting](#troubleshooting).
+- A bug or a request: [open an issue](https://github.com/tiempo-software/ha-appliance-binder/issues). For a bug, attach the diagnostics download from the integration's page; serial numbers and prices are redacted from it.
+- The installed version is shown on the integration's page in Settings.
+
 ## What it does
 
 - **One device per appliance**, with manufacturer, model, model number and serial number, placed in an area, with a link from its device page to its page in the binder.

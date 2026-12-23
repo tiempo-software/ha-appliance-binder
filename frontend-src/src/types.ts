@@ -105,6 +105,8 @@ export interface StorageUsage {
 
 export interface BinderConfig {
   can_write: boolean;
+  /** The README's Help section; "" when the manifest has no documentation URL. */
+  help_url: string;
   is_default_root: boolean;
   storage: StorageUsage;
   areas: Area[];

@@ -9,6 +9,7 @@ from homeassistant.components.http.auth import async_sign_path
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import area_registry as ar, config_validation as cv
+from homeassistant.loader import async_get_loaded_integration
 import probatio
 
 from . import manage
@@ -72,10 +73,14 @@ def ws_config(
         ),
         key=lambda a: a["name"].lower(),
     )
+    # The panel's Help link. The manifest's documentation URL is the same
+    # page Home Assistant links from the integration's page in Settings.
+    docs = async_get_loaded_integration(hass, DOMAIN).documentation or ""
     connection.send_result(
         msg["id"],
         {
             "can_write": runtime.can_write(connection.user),
+            "help_url": f"{docs}#help" if docs else "",
             "is_default_root": runtime.is_default_root,
             "storage": {**runtime.storage().as_dict(), "free_bytes": runtime.disk_free},
             "areas": areas,

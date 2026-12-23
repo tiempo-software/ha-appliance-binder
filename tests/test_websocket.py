@@ -36,6 +36,9 @@ async def test_config_and_list(
     assert msg["success"]
     assert msg["result"]["can_write"] is True
     assert msg["result"]["is_default_root"] is True
+    assert msg["result"]["help_url"] == (
+        "https://github.com/tiempo-software/ha-appliance-binder#help"
+    )
     # Neither the server path nor the entry id is sent to the browser.
     assert "storage_root" not in msg["result"]
     assert "entry_id" not in msg["result"]
