@@ -21,9 +21,9 @@ import type { Appliance, BinderConfig, HomeAssistant, MaintenanceTask, PanelInfo
 // Re-sign a URL this long before it expires, and check this often.
 const SIGNED_URL_MARGIN_MS = 60_000;
 const RESIGN_INTERVAL_MS = 5 * 60_000;
-// While the integration reloads after a change, its commands answer
-// "not loaded" for a moment. Retry this often, this many times, before
-// showing the message.
+// While the integration reloads after an options change or at startup, its
+// commands answer "not loaded" for a moment. Retry this often, this many
+// times, before showing the message.
 const RELOAD_RETRY_MS = 500;
 const RELOAD_RETRIES = 20;
 

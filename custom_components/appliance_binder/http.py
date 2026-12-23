@@ -141,7 +141,7 @@ class UploadView(HomeAssistantView):
         if appliance is None or temp_path is None:
             await self._discard(hass, temp_path)
             return self.json_message(
-                "appliance_id and file are required", HTTPStatus.BAD_REQUEST
+                "Choose an appliance and a file", HTTPStatus.BAD_REQUEST
             )
         document_type = fields.get("document_type") or "other"
         if document_type not in DOCUMENT_TYPES:

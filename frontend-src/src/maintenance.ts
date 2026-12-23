@@ -34,6 +34,7 @@ export class MaintenanceSection extends LitElement {
   @state() private _draft: Draft | null = null;
   @state() private _error = "";
   @state() private _busy = false;
+  @state() private _historyOpen = new Set<string>();
 
   static styles = css`
     h2 {
@@ -102,6 +103,24 @@ export class MaintenanceSection extends LitElement {
     }
     .muted {
       color: var(--secondary-text-color);
+    }
+    button.history {
+      font: inherit;
+      font-size: 13px;
+      color: var(--primary-color);
+      background: none;
+      border: none;
+      padding: 0;
+      cursor: pointer;
+    }
+    ul.history {
+      margin: 6px 0 0;
+      padding-left: 18px;
+      font-size: 13px;
+      color: var(--secondary-text-color);
+    }
+    ul.history li {
+      margin: 2px 0;
     }
     .suggestions {
       margin-top: 12px;
@@ -226,6 +245,12 @@ export class MaintenanceSection extends LitElement {
     });
   }
 
+  private _toggleHistory(taskId: string): void {
+    const open = new Set(this._historyOpen);
+    if (!open.delete(taskId)) open.add(taskId);
+    this._historyOpen = open;
+  }
+
   private _log(task: MaintenanceTask): void {
     void this._run(() => logTask(this.hass, task.task_id));
   }
@@ -259,6 +284,18 @@ export class MaintenanceSection extends LitElement {
                     }
                   </div>
                   ${t.notes ? html`<div class="meta">${t.notes}</div>` : nothing}
+                  ${t.history.length
+                    ? html`<button class="history" @click=${() => this._toggleHistory(t.task_id)}>
+                          ${this._historyOpen.has(t.task_id) ? "Hide history" : `History (${t.history.length})`}
+                        </button>
+                        ${this._historyOpen.has(t.task_id)
+                          ? html`<ul class="history">
+                              ${t.history.map(
+                                (h) => html`<li>${formatDate(h.done_on, lang)}${h.note ? `: ${h.note}` : ""}</li>`,
+                              )}
+                            </ul>`
+                          : nothing}`
+                    : nothing}
                 </div>
                 ${this.canWrite
                   ? html`

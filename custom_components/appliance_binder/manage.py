@@ -3,20 +3,19 @@
 The panel lets any user with write access manage appliances. The result must
 be the same as the Settings path: the same subentry data, device and entities.
 So this module reuses the flow's cleaning and validation and then changes the
-subentries directly. Subentry changes reload the entry (see the update
-listener), and each call waits for that reload so the caller's next request
-sees the new state.
+subentries directly. Each call applies the change to devices, entities and
+files before it returns, so the caller's next request sees the new state; the
+entry's update listener finds nothing left to do.
 """
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Mapping
 import logging
 from types import MappingProxyType
 from typing import Any
 
-from homeassistant.config_entries import ConfigEntryState, ConfigSubentry
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
 from homeassistant.util import dt as dt_util, ulid as ulid_util
@@ -41,12 +40,10 @@ from .const import (
     CONF_WARRANTY_MONTHS,
     SUBENTRY_TYPE_APPLIANCE,
 )
+from .devices import async_apply_appliance_changes
 from .runtime import BinderRuntime
 
 _LOGGER = logging.getLogger(__name__)
-
-# A reload normally takes well under a second. Past this we answer anyway.
-RELOAD_TIMEOUT = 30
 
 _SHORT_TEXT = 200
 _NOTES_TEXT = 5000
@@ -130,7 +127,7 @@ def prepare_appliance_data(
 async def async_create_appliance(
     hass: HomeAssistant, runtime: BinderRuntime, fields: Mapping[str, Any]
 ) -> str:
-    """Add an appliance and wait for it to load. Returns its appliance_id."""
+    """Add an appliance with its device and entities. Returns its appliance_id."""
     data = prepare_appliance_data(hass, fields)
     appliance_id: str = ulid_util.ulid_now()
     data[CONF_APPLIANCE_ID] = appliance_id
@@ -142,7 +139,7 @@ async def async_create_appliance(
     )
     hass.config_entries.async_add_subentry(runtime.entry, subentry)
     _LOGGER.info("Added appliance %s from the panel", data[CONF_NAME])
-    await _async_wait_for_reload(hass, runtime)
+    await async_apply_appliance_changes(hass, runtime.entry, runtime)
     return appliance_id
 
 
@@ -163,7 +160,7 @@ async def async_update_appliance(
     )
     if changed:
         _LOGGER.info("Updated appliance %s from the panel", data[CONF_NAME])
-        await _async_wait_for_reload(hass, runtime)
+        await async_apply_appliance_changes(hass, runtime.entry, runtime)
     return changed
 
 
@@ -174,44 +171,6 @@ async def async_delete_appliance(
     subentry = runtime.subentry_for(appliance_id)
     if subentry is None:
         raise KeyError(appliance_id)
-    name = subentry.title
-    await runtime.async_delete_appliance_files(hass, appliance_id)
+    _LOGGER.info("Deleting appliance %s from the panel", subentry.title)
     hass.config_entries.async_remove_subentry(runtime.entry, subentry.subentry_id)
-    _LOGGER.info("Deleted appliance %s from the panel", name)
-    await _async_wait_for_reload(hass, runtime)
-
-
-async def _async_wait_for_reload(hass: HomeAssistant, runtime: BinderRuntime) -> None:
-    """Wait until the entry has reloaded with a new runtime.
-
-    The update listener schedules the reload; we only watch for it to finish.
-    A reload that fails (storage gone, for example) also ends the wait.
-    """
-    entry = runtime.entry
-    done: asyncio.Future[None] = hass.loop.create_future()
-
-    @callback
-    def _check() -> None:
-        if done.done():
-            return
-        if entry.state is ConfigEntryState.LOADED:
-            if getattr(entry, "runtime_data", None) is not runtime:
-                done.set_result(None)
-        elif entry.state in (
-            ConfigEntryState.SETUP_ERROR,
-            ConfigEntryState.SETUP_RETRY,
-        ):
-            done.set_result(None)
-
-    unsubscribe = entry.async_on_state_change(_check)
-    try:
-        _check()
-        async with asyncio.timeout(RELOAD_TIMEOUT):
-            await done
-    except TimeoutError:
-        _LOGGER.warning(
-            "Appliance Binder did not finish reloading within %d seconds",
-            RELOAD_TIMEOUT,
-        )
-    finally:
-        unsubscribe()
+    await async_apply_appliance_changes(hass, runtime.entry, runtime)

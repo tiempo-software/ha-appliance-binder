@@ -1,10 +1,14 @@
 """Setup, devices, entities, removal."""
 
+from datetime import date
 from pathlib import Path
 
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.auth.const import GROUP_ID_USER
 from homeassistant.components.date import DOMAIN as DATE_DOMAIN, SERVICE_SET_VALUE
+from homeassistant.components.persistent_notification import (
+    _async_get_or_create_notifications as get_notifications,
+)
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import ATTR_ENTITY_ID, STATE_OFF, STATE_ON, STATE_UNKNOWN
 from homeassistant.core import Context, HomeAssistant
@@ -26,6 +30,7 @@ from pytest_homeassistant.typing import ClientSessionGenerator
 
 from custom_components.appliance_binder import files as fs
 from custom_components.appliance_binder.const import (
+    CONF_AREA,
     CONF_PURCHASE_DATE,
     DOMAIN,
     OPT_ADMIN_ONLY_WRITES,
@@ -34,6 +39,14 @@ from custom_components.appliance_binder.const import (
 )
 
 from .conftest import DISHWASHER_ID, FURNACE_ID, MINIMAL_PDF, get_device
+
+
+def _notifications(hass: HomeAssistant) -> dict:
+    return {
+        k: v
+        for k, v in get_notifications(hass).items()
+        if k.startswith("appliance_binder")
+    }
 
 
 async def test_setup_creates_devices_and_entities(
@@ -170,6 +183,7 @@ async def test_set_purchase_date_respects_admin_only_option(
 async def test_set_purchase_date(
     hass: HomeAssistant, setup_entry: MockConfigEntry
 ) -> None:
+    runtime = setup_entry.runtime_data
     await hass.services.async_call(
         DATE_DOMAIN,
         SERVICE_SET_VALUE,
@@ -181,6 +195,9 @@ async def test_set_purchase_date(
         setup_entry.subentries["sub_furnace"].data[CONF_PURCHASE_DATE] == "2020-06-01"
     )
     assert hass.states.get("date.furnace_purchase_date").state == "2020-06-01"
+    # Applied in place: no reload, and the other appliance was never touched.
+    assert setup_entry.runtime_data is runtime
+    assert runtime.appliance(FURNACE_ID).purchase_date.isoformat() == "2020-06-01"
 
 
 async def test_default_root_in_media_dir(
@@ -234,18 +251,28 @@ async def test_orphaned_files_removed_at_setup(
 
     root = fs.default_root(hass)
     (root / fs.TMP_DIRNAME).mkdir(parents=True)
-    orphan_id = "01JFAKEAPPLIANCE0000000999"
-    src = root / fs.TMP_DIRNAME / "o.bin"
-    src.write_bytes(MINIMAL_PDF)
-    stored = fs.ingest_file(root, orphan_id, src, "old.pdf", "manual")
     store = FileStore(hass, config_entry.entry_id)
     await store.async_load()
-    await store.async_add(stored)
+
+    # An old orphan, left by a form that was abandoned long ago.
+    old_id = "01JFAKEAPPLIANCE0000000999"
+    src = root / fs.TMP_DIRNAME / "o.bin"
+    src.write_bytes(MINIMAL_PDF)
+    old = fs.ingest_file(root, old_id, src, "old.pdf", "manual")
+    old.uploaded_at = "2026-01-01T00:00:00+00:00"
+    await store.async_add(old)
+    # A fresh one: a Settings form may still be open on it.
+    new_id = "01JFAKEAPPLIANCE0000000998"
+    src.write_bytes(MINIMAL_PDF)
+    new = fs.ingest_file(root, new_id, src, "new.pdf", "manual")
+    await store.async_add(new)
 
     assert await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
-    assert not fs.appliance_dir(root, orphan_id).exists()
-    assert config_entry.runtime_data.store.get(stored.file_id) is None
+    assert not fs.appliance_dir(root, old_id).exists()
+    assert config_entry.runtime_data.store.get(old.file_id) is None
+    assert fs.file_path(root, new).is_file()
+    assert config_entry.runtime_data.store.get(new.file_id) is not None
 
 
 async def test_unload_and_remove_entry(
@@ -269,16 +296,144 @@ async def test_unload_and_remove_entry(
     assert not runtime.root.exists()
 
 
-async def test_remove_device_allowed(
-    hass: HomeAssistant, setup_entry: MockConfigEntry
-) -> None:
+async def _delete_from_device_page(
+    hass: HomeAssistant, entry: MockConfigEntry, device: dr.DeviceEntry
+) -> bool:
+    """What Settings does when a device is deleted: ask, then remove the device."""
     from custom_components.appliance_binder import (  # noqa: PLC0415
         async_remove_config_entry_device,
     )
 
+    allowed = await async_remove_config_entry_device(hass, entry, device)
+    if allowed and dr.async_get(hass).async_get(device.id):
+        dr.async_get(hass).async_remove_device(device.id)
+    await hass.async_block_till_done()
+    return allowed
+
+
+async def test_delete_from_device_page_deletes_the_appliance(
+    hass: HomeAssistant, setup_entry: MockConfigEntry
+) -> None:
+    runtime = setup_entry.runtime_data
+    src = runtime.root / fs.TMP_DIRNAME / "u.bin"
+    src.write_bytes(MINIMAL_PDF)
+    stored = await runtime.async_ingest_path(
+        hass, FURNACE_ID, src, "Manual.pdf", "manual"
+    )
+    task = await runtime.async_add_task(
+        hass, FURNACE_ID, "Replace filter", 90, last_done=date(2020, 1, 1)
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get("button.furnace_replace_filter_done") is not None
+    assert len(_notifications(hass)) == 1
     device = get_device(hass, setup_entry, FURNACE_ID)
-    assert device is not None
-    assert await async_remove_config_entry_device(hass, setup_entry, device) is True
+
+    assert await _delete_from_device_page(hass, setup_entry, device) is True
+
+    assert "sub_furnace" not in setup_entry.subentries
+    assert runtime.appliance(FURNACE_ID) is None
+    assert runtime.store.get(stored.file_id) is None
+    assert runtime.store.get_task(task.task_id) is None
+    assert not fs.appliance_dir(runtime.root, FURNACE_ID).exists()
+    assert get_device(hass, setup_entry, FURNACE_ID) is None
+    assert hass.states.get("sensor.furnace_warranty_end") is None
+    assert hass.states.get("button.furnace_replace_filter_done") is None
+    assert not _notifications(hass)
+    assert hass.states.get("sensor.appliance_binder_appliances").state == "1"
+    # Applied in place, and a reload does not bring it back.
+    assert setup_entry.runtime_data is runtime
+    await hass.config_entries.async_reload(setup_entry.entry_id)
+    await hass.async_block_till_done()
+    assert get_device(hass, setup_entry, FURNACE_ID) is None
+    assert setup_entry.runtime_data.appliance(FURNACE_ID) is None
+
+
+async def test_delete_from_device_page_while_not_loaded(
+    hass: HomeAssistant, setup_entry: MockConfigEntry
+) -> None:
+    runtime = setup_entry.runtime_data
+    src = runtime.root / fs.TMP_DIRNAME / "u.bin"
+    src.write_bytes(MINIMAL_PDF)
+    await runtime.async_ingest_path(hass, FURNACE_ID, src, "Manual.pdf", "manual")
+    device = get_device(hass, setup_entry, FURNACE_ID)
+    assert await hass.config_entries.async_unload(setup_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert await _delete_from_device_page(hass, setup_entry, device) is True
+    assert "sub_furnace" not in setup_entry.subentries
+    assert not fs.appliance_dir(runtime.root, FURNACE_ID).exists()
+
+    assert await hass.config_entries.async_setup(setup_entry.entry_id)
+    await hass.async_block_till_done()
+    assert setup_entry.runtime_data.appliance(FURNACE_ID) is None
+    assert get_device(hass, setup_entry, FURNACE_ID) is None
+
+
+async def test_binder_device_cannot_be_deleted(
+    hass: HomeAssistant, setup_entry: MockConfigEntry
+) -> None:
+    binder = dr.async_get(hass).async_get_device_by_identifier(
+        (DOMAIN, setup_entry.entry_id), setup_entry.entry_id
+    )
+    assert await _delete_from_device_page(hass, setup_entry, binder) is False
+    assert dr.async_get(hass).async_get(binder.id) is not None
+    assert len(setup_entry.subentries) == 2
+
+
+async def test_area_edit_moves_the_device(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    registry = ar.async_get(hass)
+    registry.async_get_or_create("Basement")
+    garage = registry.async_get_or_create("Garage")
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert get_device(hass, config_entry, FURNACE_ID).area_id == "basement"
+
+    subentry = config_entry.subentries["sub_furnace"]
+    hass.config_entries.async_update_subentry(
+        config_entry, subentry, data={**subentry.data, CONF_AREA: garage.id}
+    )
+    await hass.async_block_till_done()
+    assert get_device(hass, config_entry, FURNACE_ID).area_id == garage.id
+    assert config_entry.runtime_data.appliance(FURNACE_ID).area_id == garage.id
+
+    # Clearing the field clears the device's area too.
+    subentry = config_entry.subentries["sub_furnace"]
+    data = {k: v for k, v in subentry.data.items() if k != CONF_AREA}
+    hass.config_entries.async_update_subentry(config_entry, subentry, data=data)
+    await hass.async_block_till_done()
+    assert get_device(hass, config_entry, FURNACE_ID).area_id is None
+
+
+async def test_device_move_is_mirrored_in_the_binder(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    registry = ar.async_get(hass)
+    registry.async_get_or_create("Basement")
+    garage = registry.async_get_or_create("Garage")
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    device = get_device(hass, config_entry, FURNACE_ID)
+    events = []
+    hass.bus.async_listen(f"{DOMAIN}_updated", events.append)
+
+    # Moved from the device page while running.
+    dr.async_get(hass).async_update_device(device.id, area_id=garage.id)
+    await hass.async_block_till_done()
+    assert config_entry.subentries["sub_furnace"].data[CONF_AREA] == garage.id
+    assert config_entry.runtime_data.appliance(FURNACE_ID).area_id == garage.id
+    assert events, "the panel was not told to refresh"
+    assert get_device(hass, config_entry, FURNACE_ID).area_id == garage.id
+
+    # Moved while the binder was not running: picked up at setup.
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+    dr.async_get(hass).async_update_device(device.id, area_id="basement")
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert config_entry.subentries["sub_furnace"].data[CONF_AREA] == "basement"
+    assert config_entry.runtime_data.appliance(FURNACE_ID).area_id == "basement"
+    assert get_device(hass, config_entry, FURNACE_ID).area_id == "basement"
 
 
 async def test_image_entity(

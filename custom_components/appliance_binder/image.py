@@ -10,8 +10,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from . import files as fs
-from .const import SUBENTRY_TYPE_APPLIANCE
-from .entity import ApplianceEntity
+from .entity import ApplianceEntity, async_add_appliance_entities
 from .models import Appliance
 from .runtime import ApplianceBinderConfigEntry, BinderRuntime
 
@@ -25,14 +24,13 @@ async def async_setup_entry(
 ) -> None:
     """Set up image entities."""
     runtime = entry.runtime_data
-    for subentry in entry.subentries.values():
-        if subentry.subentry_type != SUBENTRY_TYPE_APPLIANCE:
-            continue
-        appliance = Appliance.from_subentry(subentry.subentry_id, subentry.data)
-        async_add_entities(
-            [AppliancePhoto(hass, runtime, appliance)],
-            config_subentry_id=subentry.subentry_id,
-        )
+    async_add_appliance_entities(
+        hass,
+        entry,
+        runtime,
+        async_add_entities,
+        lambda appliance: [AppliancePhoto(hass, runtime, appliance)],
+    )
 
 
 class AppliancePhoto(ApplianceEntity, ImageEntity):

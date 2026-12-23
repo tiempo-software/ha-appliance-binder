@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 import logging
 from pathlib import Path
@@ -12,6 +12,7 @@ from typing import Any
 import uuid
 
 from homeassistant.auth.models import User
+from homeassistant.components import persistent_notification
 from homeassistant.components.file_upload import process_uploaded_file
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import Context, HomeAssistant, callback
@@ -25,11 +26,14 @@ from .const import (
     CONF_APPLIANCE_ID,
     DOMAIN,
     EVENT_UPDATED,
+    NOTIFICATION_PREFIX,
     OPT_ADMIN_ONLY_WRITES,
+    SIGNAL_APPLIANCES_UPDATED,
     SIGNAL_FILES_UPDATED,
     SIGNAL_TASKS_UPDATED,
     SUBENTRY_TYPE_APPLIANCE,
     TASK_HISTORY_LIMIT,
+    TEMP_MAX_AGE,
 )
 from .models import Appliance, MaintenanceTask, StorageUsage, StoredFile, utcnow_iso
 from .store import FileStore
@@ -86,6 +90,25 @@ class TaskExistsError(ServiceValidationError):
 type ApplianceBinderConfigEntry = ConfigEntry[BinderRuntime]
 
 
+def notification_id(task_id: str) -> str:
+    """Return the persistent notification id for a task."""
+    return f"{NOTIFICATION_PREFIX}{task_id}"
+
+
+@dataclass(frozen=True, slots=True)
+class ApplianceChanges:
+    """What differed between two views of the subentries."""
+
+    added: tuple[str, ...] = ()
+    removed: tuple[str, ...] = ()
+    # Changed appliance id -> how the appliance looked before the change.
+    changed: dict[str, Appliance] = field(default_factory=dict)
+
+    def __bool__(self) -> bool:
+        """Whether anything changed."""
+        return bool(self.added or self.removed or self.changed)
+
+
 @dataclass
 class BinderRuntime:
     """Everything the integration needs while it runs. Not persisted."""
@@ -98,6 +121,13 @@ class BinderRuntime:
     # Free space on the disk that holds the storage folder, refreshed after
     # every upload and delete. None when it cannot be read.
     disk_free: int | None = None
+    # The options the entry was set up with. A change to them reloads the
+    # entry; a change to the subentries is applied in place.
+    options: dict[str, Any] = field(init=False)
+
+    def __post_init__(self) -> None:
+        """Remember the options this runtime was built from."""
+        self.options = dict(self.entry.options)
 
     # Appliances.
 
@@ -113,6 +143,24 @@ class BinderRuntime:
             appliance.tasks = self.store.tasks_for(appliance.appliance_id)
             appliances[appliance.appliance_id] = appliance
         self.appliances = appliances
+
+    @callback
+    def sync_appliances(self) -> ApplianceChanges:
+        """Rebuild the appliance list and report what changed in the subentries."""
+        before = self.appliances
+        self.refresh()
+        after = self.appliances
+        changed = {
+            appliance_id: before[appliance_id]
+            for appliance_id, appliance in after.items()
+            if appliance_id in before
+            and _details(before[appliance_id]) != _details(appliance)
+        }
+        return ApplianceChanges(
+            added=tuple(a for a in after if a not in before),
+            removed=tuple(a for a in before if a not in after),
+            changed=changed,
+        )
 
     def appliance(self, appliance_id: str) -> Appliance | None:
         """Return one appliance or None."""
@@ -258,13 +306,24 @@ class BinderRuntime:
         return stored
 
     async def async_remove_orphans(self, hass: HomeAssistant) -> None:
-        """Delete files whose appliance no longer exists."""
+        """Delete files whose appliance no longer exists.
+
+        The Settings form stores its uploads before the subentry exists, so
+        files younger than an upload's temp lifetime are left alone: they may
+        belong to a form that is still open.
+        """
         known: set[str] = {
             subentry.data[CONF_APPLIANCE_ID]
             for subentry in self.entry.subentries.values()
             if CONF_APPLIANCE_ID in subentry.data
         }
+        cutoff = (dt_util.utcnow() - TEMP_MAX_AGE).isoformat()
         for appliance_id in self.store.appliance_ids() - known:
+            if any(f.uploaded_at > cutoff for f in self.store.files_for(appliance_id)):
+                _LOGGER.debug(
+                    "Keeping recent files of appliance %s for now", appliance_id
+                )
+                continue
             count = await self.async_delete_appliance_files(hass, appliance_id)
             _LOGGER.warning(
                 "Removed %d file(s) of appliance %s, which no longer exists",
@@ -275,17 +334,22 @@ class BinderRuntime:
     async def async_delete_appliance_files(
         self, hass: HomeAssistant, appliance_id: str
     ) -> int:
-        """Delete every file of one appliance. Returns how many there were."""
+        """Delete every file and task of one appliance. Returns how many files."""
         count = len(self.store.files_for(appliance_id))
+        task_ids = tuple(t.task_id for t in self.store.tasks_for(appliance_id))
         await self.store.async_remove_appliance(appliance_id)
         await hass.async_add_executor_job(
             fs.delete_appliance_dir, self.root, appliance_id
         )
+        for task_id in task_ids:
+            persistent_notification.async_dismiss(hass, notification_id(task_id))
         self.refresh()
+        if task_ids:
+            self.notify_tasks(hass, appliance_id, removed=task_ids)
         return count
 
     async def async_delete_everything(self, hass: HomeAssistant) -> None:
-        """Remove every file and the index. Used when the entry is removed."""
+        """Remove every file, notification and the index when the entry goes."""
         _LOGGER.info(
             "Removing %d file(s) under %s because the integration was removed",
             len(self.store.files),
@@ -295,6 +359,8 @@ class BinderRuntime:
             await hass.async_add_executor_job(
                 fs.delete_appliance_dir, self.root, appliance_id
             )
+        for task_id in self.store.tasks:
+            persistent_notification.async_dismiss(hass, notification_id(task_id))
         await hass.async_add_executor_job(fs.remove_root_if_empty, self.root)
         await self.store.async_remove_store()
 
@@ -303,6 +369,18 @@ class BinderRuntime:
         """Tell entities and the panel that an appliance's files changed."""
         async_dispatcher_send(hass, SIGNAL_FILES_UPDATED, appliance_id)
         hass.bus.async_fire(EVENT_UPDATED, {"appliance_id": appliance_id})
+
+    @callback
+    def notify_appliances(self, hass: HomeAssistant, changes: ApplianceChanges) -> None:
+        """Tell entities and the panel about added, edited and deleted appliances."""
+        async_dispatcher_send(
+            hass,
+            SIGNAL_APPLIANCES_UPDATED,
+            changes.added,
+            tuple(changes.changed),
+            changes.removed,
+        )
+        hass.bus.async_fire(EVENT_UPDATED, {"appliance_id": None})
 
     # Maintenance.
 
@@ -491,6 +569,11 @@ def serialize_task(task: MaintenanceTask) -> dict[str, Any]:
 
 def _iso(value: Any) -> str | None:
     return value.isoformat() if value is not None else None
+
+
+def _details(appliance: Appliance) -> Appliance:
+    """Strip files and tasks so two appliances compare on subentry data only."""
+    return replace(appliance, files=[], tasks=[])
 
 
 @callback

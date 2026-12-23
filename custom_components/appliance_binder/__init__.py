@@ -14,15 +14,12 @@ from pathlib import Path
 
 from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import StaticPathConfig
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryNotReady
-from homeassistant.helpers import config_validation as cv, device_registry as dr
-from homeassistant.helpers.device_registry import (
-    DeviceEntry,
-    DeviceEntryType,
-    DeviceInfo,
-)
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.device_registry import DeviceEntry
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_loaded_integration
 
@@ -35,9 +32,15 @@ from .const import (
     STATIC_URL_PATH,
     SUBENTRY_TYPE_APPLIANCE,
 )
+from .devices import (
+    appliance_device_info,
+    appliance_id_of,
+    async_apply_appliance_changes,
+    async_register_devices,
+    async_setup_area_sync,
+)
 from .due_notifications import async_setup_due_notifications
 from .http import ArchiveView, ExportView, FileView, UploadView
-from .models import Appliance
 from .runtime import ApplianceBinderConfigEntry, BinderRuntime
 from .store import FileStore
 
@@ -128,15 +131,16 @@ async def async_setup_entry(
         len(store.files),
     )
 
-    _register_devices(hass, entry, runtime)
+    async_register_devices(hass, entry, runtime)
     await _async_register_panel(hass, entry)
     await maintenance.async_install_blueprint(hass)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     async_setup_due_notifications(hass, entry, runtime)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
-    # Appliance changes reload the entry. Tell open panels to fetch the new
-    # list once the entry is marked loaded, which happens right after we return.
+    entry.async_on_unload(async_setup_area_sync(hass, entry, runtime))
+    # Tell open panels to fetch the list once the entry is marked loaded,
+    # which happens right after we return.
     hass.loop.call_soon(hass.bus.async_fire, EVENT_UPDATED, {"appliance_id": None})
     return True
 
@@ -158,7 +162,7 @@ async def async_unload_entry(
 async def async_remove_entry(
     hass: HomeAssistant, entry: ApplianceBinderConfigEntry
 ) -> None:
-    """Delete every file when the integration is removed."""
+    """Delete every file and due notification when the integration is removed."""
     _remove_panel(hass)
     root = fs.resolve_root(hass, entry.options)
     store = FileStore(hass, entry.entry_id)
@@ -178,71 +182,44 @@ async def async_migrate_entry(
 async def async_remove_config_entry_device(
     hass: HomeAssistant, entry: ApplianceBinderConfigEntry, device: DeviceEntry
 ) -> bool:
-    """Allow a device to be removed from the UI.
+    """Delete an appliance when its device is deleted from the device page.
 
-    Removing the device does not remove the subentry; the appliance comes back
-    on the next reload. The panel and the subentry menu are the places to delete
-    an appliance for good.
+    The appliance's subentry, files, tasks and notifications go with it, the
+    same as a delete from the panel. The binder's own service device cannot
+    be deleted; it would come back at the next start.
     """
+    subentry_id = device.config_subentry_id
+    appliance_id = appliance_id_of(device)
+    if subentry_id is None or subentry_id not in entry.subentries or not appliance_id:
+        return False
+    _LOGGER.info("Deleting appliance %s from its device page", device.name)
+    hass.config_entries.async_remove_subentry(entry, subentry_id)
+    runtime: BinderRuntime | None = getattr(entry, "runtime_data", None)
+    if runtime is not None and entry.state is ConfigEntryState.LOADED:
+        await async_apply_appliance_changes(hass, entry, runtime)
+        return True
+    # Not loaded: the update listener is not registered, so clean up directly.
+    store = FileStore(hass, entry.entry_id)
+    await store.async_load()
+    runtime = BinderRuntime(
+        entry=entry,
+        root=fs.resolve_root(hass, entry.options),
+        store=store,
+        is_default_root=False,
+    )
+    await runtime.async_delete_appliance_files(hass, appliance_id)
     return True
 
 
 async def _async_update_listener(
     hass: HomeAssistant, entry: ApplianceBinderConfigEntry
 ) -> None:
-    """Reload when options or subentries change."""
-    hass.config_entries.async_schedule_reload(entry.entry_id)
-
-
-@callback
-def _register_devices(
-    hass: HomeAssistant, entry: ApplianceBinderConfigEntry, runtime: BinderRuntime
-) -> None:
-    """Create the binder service device and one device per appliance."""
-    dev_reg = dr.async_get(hass)
-    dev_reg.async_get_or_create_from_info(
-        config_entry_id=entry.entry_id,
-        device_info=DeviceInfo(
-            identifiers={(DOMAIN, entry.entry_id)},
-            name="Appliance Binder",
-            manufacturer="Appliance Binder",
-            model="Binder",
-            entry_type=DeviceEntryType.SERVICE,
-            configuration_url=f"homeassistant://{PANEL_URL_PATH}",
-        ),
-    )
-    for appliance in runtime.appliances.values():
-        subentry = runtime.subentry_for(appliance.appliance_id)
-        if subentry is None:
-            continue
-        dev_reg.async_get_or_create_from_info(
-            config_entry_id=entry.entry_id,
-            config_subentry_id=subentry.subentry_id,
-            device_info=appliance_device_info(hass, runtime, appliance),
-        )
-
-
-@callback
-def appliance_device_info(
-    hass: HomeAssistant, runtime: BinderRuntime, appliance: Appliance
-) -> DeviceInfo:
-    """Device info for an appliance, with unset fields left undefined."""
-    info = DeviceInfo(
-        identifiers={(DOMAIN, appliance.appliance_id)},
-        name=appliance.name,
-        configuration_url=f"homeassistant://{PANEL_URL_PATH}/{appliance.appliance_id}",
-    )
-    if appliance.manufacturer:
-        info.manufacturer = appliance.manufacturer
-    if appliance.model:
-        info.model = appliance.model
-    if appliance.model_id:
-        info.model_id = appliance.model_id
-    if appliance.serial_number:
-        info.serial_number = appliance.serial_number
-    if (area_name := runtime.area_name(hass, appliance)) is not None:
-        info.suggested_area = area_name
-    return info
+    """Reload when the options change; apply appliance changes in place."""
+    runtime = entry.runtime_data
+    if dict(entry.options) != runtime.options:
+        hass.config_entries.async_schedule_reload(entry.entry_id)
+        return
+    await async_apply_appliance_changes(hass, entry, runtime)
 
 
 async def _async_register_panel(

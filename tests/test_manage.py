@@ -6,7 +6,7 @@ import json
 import zipfile
 
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar, device_registry as dr
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.typing import ClientSessionGenerator, WebSocketGenerator
@@ -62,10 +62,10 @@ async def test_create_appliance(
     assert msg["success"], msg
     appliance_id = msg["result"]["appliance_id"]
 
-    # The answer arrives after the reload: the new runtime already knows it.
+    # Applied in place: the same runtime already knows it when the answer comes.
     assert setup_entry.state is ConfigEntryState.LOADED
     runtime = setup_entry.runtime_data
-    assert runtime is not before
+    assert runtime is before
     appliance = runtime.appliance(appliance_id)
     assert appliance is not None
     assert appliance.name == "Range"
@@ -170,7 +170,7 @@ async def test_update_appliance(
     assert device.name == "Kitchen dishwasher"
     assert hass.states.get("sensor.dishwasher_warranty_end").state == "2027-03-12"
 
-    # Sending the same data again changes nothing and does not reload.
+    # Sending the same data again changes nothing.
     before = setup_entry.runtime_data
     msg = await _call(
         ws,
@@ -196,6 +196,50 @@ async def test_update_appliance(
         },
     )
     assert msg["error"]["code"] == "not_found"
+
+
+async def test_edits_leave_other_appliances_alone(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """No entity goes unavailable while another appliance is added or edited."""
+    changes = []
+
+    @callback
+    def _record(event: Event) -> None:
+        if event.data["entity_id"].startswith(
+            ("sensor.dishwasher", "binary_sensor.dishwasher", "date.dishwasher")
+        ):
+            changes.append(event.data["entity_id"])
+
+    hass.bus.async_listen("state_changed", _record)
+    ws = await hass_ws_client(hass)
+    msg = await _call(
+        ws,
+        {
+            "type": "appliance_binder/appliances/update",
+            "appliance_id": FURNACE_ID,
+            "name": "Furnace",
+            "category": "furnace",
+            "manufacturer": "Carrier",
+        },
+    )
+    assert msg["success"], msg
+    msg = await _call(ws, {"type": "appliance_binder/appliances/create", "name": "X"})
+    assert msg["success"], msg
+    msg = await _call(
+        ws,
+        {
+            "type": "appliance_binder/appliances/delete",
+            "appliance_id": msg["result"]["appliance_id"],
+        },
+    )
+    assert msg["success"], msg
+    await hass.async_block_till_done()
+    assert changes == []
+    assert hass.states.get("sensor.dishwasher_warranty_end").state == "2026-03-12"
+    assert get_device(hass, setup_entry, FURNACE_ID).manufacturer == "Carrier"
 
 
 async def test_delete_appliance(

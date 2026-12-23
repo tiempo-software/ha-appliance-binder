@@ -42,7 +42,7 @@ Appliances can be added in two places with the same result: **Add appliance** on
 | Name | Shown everywhere. Required. |
 | Category | Dishwasher, refrigerator, freezer, oven, range, microwave, washer, dryer, furnace, air conditioner, heat pump, water heater, water softener, garbage disposal, range hood, coffee maker, vacuum, lawn mower, garage door opener, tool, electronics, or other. Decides the icon and the suggested maintenance tasks. |
 | Manufacturer, Model, Model number, Serial number | Shown on the device page. Model is the name as printed on the appliance; model number is the exact number from the rating plate, if different. |
-| Area | The device is placed in this area. It can be moved later from the device page like any other device. |
+| Area | The device is placed in this area. Moving the device from its device page, like any other device, moves it in the binder too. |
 | Purchase date, Purchase price, Retailer | Price is a number in your own currency. |
 | Warranty length | In months from the purchase date. Ignored when an end date is given. |
 | Warranty end date | Overrides the warranty length. Must not be before the purchase date. |
@@ -51,7 +51,7 @@ Appliances can be added in two places with the same result: **Add appliance** on
 
 **Editing** uses the same form: **Edit** on the appliance's page in the binder, or **Edit appliance** on the integration's page in Settings. Documents and photos are managed on the appliance's page in the binder.
 
-**Deleting** an appliance removes its device, its entities, its maintenance tasks and its files at once. The delete dialog lists the files and offers to download them first.
+**Deleting** an appliance removes its device, its entities, its maintenance tasks, its files and its notifications at once, whether you delete it in the binder, on the integration's page in Settings or on the device's own page. The binder's delete dialog lists the files and offers to download them first.
 
 ## Documents and photos
 
@@ -81,8 +81,9 @@ The same figures are the **Storage used** sensor on the Appliance Binder device,
 Each appliance's page has a **Maintenance** section.
 
 - **Add task** asks for the task's name, how often in days (1 to 3660), when it was last done (defaults to today, can be left empty), and notes. Below the list, suggested tasks for that kind of appliance are added with one tap.
-- **Done today** logs the task as done and moves the next due date forward. Each task keeps its last 50 log entries.
-- **Edit** changes the name, interval, last done date or notes. **Remove** deletes the task and its log.
+- **Done today** logs the task as done and moves the next due date forward.
+- **History** under a task lists the dates it was logged and any note, up to the last 50 entries.
+- **Edit** changes the name, interval, last done date or notes. **Remove** deletes the task and its history.
 
 A task is due on its last done date plus the interval. A task that has never been logged has no due date until it is logged once.
 
@@ -141,11 +142,15 @@ Open the integration in **Settings**, **Devices & services** and choose **Config
 | Only administrators can make changes | Off | When off, anyone who is logged in can add appliances, upload and delete files and log maintenance. Viewing and downloading is always open to everyone who is logged in. |
 | Notify in Home Assistant when maintenance is due | On | One notification per task on the day it is due, cleared once it is logged. |
 
-Changing an option reloads the integration; nothing is lost.
+Changing an option reloads the integration; nothing is lost. Adding, editing or deleting appliances does not reload it.
 
 ## Removing the integration
 
-Download anything you want to keep with **Export binder** first. Then delete the Appliance Binder entry in **Settings**, **Devices & services**. This removes every appliance device, its entities, the maintenance tasks, every stored file and the storage folder. Deleting a single appliance from its device page or the binder removes only that appliance's data and files.
+Download anything you want to keep with **Export binder** first. Then delete the Appliance Binder entry in **Settings**, **Devices & services**. This removes every appliance device, its entities, the maintenance tasks, their notifications, every stored file and the file index. The storage folder itself is removed when nothing else is in it; anything you put there yourself stays.
+
+Two things are left for you to remove: the **Appliance maintenance reminder** blueprint under **Settings**, **Automations & scenes**, **Blueprints**, and any automations you created from it, which would otherwise wait on a calendar that no longer exists.
+
+Deleting a single appliance, from the binder or from its device page, removes only that appliance's data, files and notifications.
 
 ## Limitations
 
@@ -158,7 +163,6 @@ Download anything you want to keep with **Export binder** first. Then delete the
 
 - **"Appliance Binder is not loaded"** when adding an appliance, or the entry shows an error in Settings: the storage folder is missing or not writable. Check the **Storage folder** option; with a NAS, check that the mount is connected. The integration retries on its own.
 - **"Only administrators can make changes"**: the **Only administrators can make changes** option is on. An administrator can turn it off under Configure.
-- **The device page shows "logo not available"** on Home Assistant older than 2026.3. Newer versions read the integration's own images.
 - **No notification when a task is due**: the option is off, or the task has never been logged, so it has no due date. The notification appears at midnight on the due day and whenever the task is changed.
 - **The phone reminder does not arrive**: open the automation created from the blueprint and check that the calendar is the binder's **Maintenance** calendar and the device runs the Companion app. The reminder fires once per due date, the chosen time ahead of midnight.
 - **The sidebar entry is missing** after a Home Assistant upgrade: reload the page. If it stays missing, the integration failed to load; see the first item.

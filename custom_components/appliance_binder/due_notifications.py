@@ -1,7 +1,8 @@
 """Home Assistant notifications for maintenance that is due.
 
 One persistent notification per due task, created when the task becomes due
-and dismissed when it is logged or removed. Needs no setup; the options flow
+and dismissed when it is logged or removed, or when its appliance or the
+integration is deleted (see the runtime). Needs no setup; the options flow
 can turn it off. Push to phones is the blueprint's job.
 """
 
@@ -18,16 +19,9 @@ from homeassistant.util import dt as dt_util
 
 from .const import OPT_NOTIFY_WHEN_DUE, PANEL_URL_PATH, SIGNAL_TASKS_UPDATED
 from .models import MaintenanceTask
-from .runtime import ApplianceBinderConfigEntry, BinderRuntime
+from .runtime import ApplianceBinderConfigEntry, BinderRuntime, notification_id
 
 _LOGGER = logging.getLogger(__name__)
-
-NOTIFICATION_PREFIX = "appliance_binder_task_"
-
-
-def notification_id(task_id: str) -> str:
-    """Return the persistent notification id for a task."""
-    return f"{NOTIFICATION_PREFIX}{task_id}"
 
 
 def message_for(appliance_name: str, task: MaintenanceTask, today: date) -> str:

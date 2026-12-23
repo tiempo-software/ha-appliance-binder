@@ -96,7 +96,7 @@ async def test_add_appliance_with_uploads(
     appliance_id = data[CONF_APPLIANCE_ID]
     await hass.async_block_till_done()
 
-    # The reload picked the new subentry up: device and files exist.
+    # The new subentry was applied in place: device and files exist.
     device = get_device(hass, setup_entry, appliance_id)
     assert device is not None
     assert device.manufacturer == "Miele"

@@ -10,8 +10,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import CONF_PURCHASE_DATE, DOMAIN, SUBENTRY_TYPE_APPLIANCE
-from .entity import ApplianceEntity
+from .const import CONF_PURCHASE_DATE, DOMAIN
+from .entity import ApplianceEntity, async_add_appliance_entities
 from .models import Appliance
 from .runtime import ApplianceBinderConfigEntry, BinderRuntime
 
@@ -25,18 +25,17 @@ async def async_setup_entry(
 ) -> None:
     """Set up date entities."""
     runtime = entry.runtime_data
-    for subentry in entry.subentries.values():
-        if subentry.subentry_type != SUBENTRY_TYPE_APPLIANCE:
-            continue
-        appliance = Appliance.from_subentry(subentry.subentry_id, subentry.data)
-        async_add_entities(
-            [PurchaseDateEntity(runtime, appliance)],
-            config_subentry_id=subentry.subentry_id,
-        )
+    async_add_appliance_entities(
+        hass,
+        entry,
+        runtime,
+        async_add_entities,
+        lambda appliance: [PurchaseDateEntity(runtime, appliance)],
+    )
 
 
 class PurchaseDateEntity(ApplianceEntity, DateEntity):
-    """Purchase date. Setting it updates the subentry, which reloads the entry."""
+    """Purchase date. Setting it updates the subentry, which is applied in place."""
 
     _attr_entity_category = EntityCategory.CONFIG
 

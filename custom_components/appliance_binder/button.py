@@ -10,8 +10,8 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import SIGNAL_TASKS_UPDATED, SUBENTRY_TYPE_APPLIANCE
-from .entity import ApplianceEntity
+from .const import SIGNAL_TASKS_UPDATED
+from .entity import ApplianceEntity, async_add_appliance_entities
 from .models import Appliance, MaintenanceTask
 from .runtime import ApplianceBinderConfigEntry, BinderRuntime
 
@@ -25,24 +25,22 @@ async def async_setup_entry(
 ) -> None:
     """Set up a button per task, and follow tasks added later."""
     runtime = entry.runtime_data
-    subentry_ids: dict[str, str] = {}
-    for subentry in entry.subentries.values():
-        if subentry.subentry_type != SUBENTRY_TYPE_APPLIANCE:
-            continue
-        appliance = Appliance.from_subentry(subentry.subentry_id, subentry.data)
-        subentry_ids[appliance.appliance_id] = subentry.subentry_id
-        current = runtime.appliance(appliance.appliance_id) or appliance
-        async_add_entities(
-            [LogTaskButton(runtime, appliance, task) for task in current.tasks],
-            config_subentry_id=subentry.subentry_id,
-        )
+    async_add_appliance_entities(
+        hass,
+        entry,
+        runtime,
+        async_add_entities,
+        lambda appliance: [
+            LogTaskButton(runtime, appliance, task) for task in appliance.tasks
+        ],
+    )
 
     @callback
     def _on_tasks_updated(
         appliance_id: str, added: tuple[str, ...], _removed: tuple[str, ...]
     ) -> None:
         appliance = runtime.appliance(appliance_id)
-        if not added or appliance is None or appliance_id not in subentry_ids:
+        if not added or appliance is None:
             return
         tasks = [t for t in appliance.tasks if t.task_id in added]
         # A renamed task is removed and added in one signal. Let the old
@@ -52,7 +50,7 @@ async def async_setup_entry(
             partial(
                 async_add_entities,
                 [LogTaskButton(runtime, appliance, task) for task in tasks],
-                config_subentry_id=subentry_ids[appliance_id],
+                config_subentry_id=appliance.subentry_id,
             )
         )
 

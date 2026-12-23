@@ -617,7 +617,7 @@ var ut = "/appliance-binder", dt = 3e5, en = 6e4, tn = (e) => e.warranty_days_le
 	return `${r.join(", ")} · ${ct(i)}`;
 }, Q = class extends q {
 	constructor(...e) {
-		super(...e), this._config = null, this._appliance = null, this._loaded = !1, this._photo = null, this._timer = 0, this._started = !1;
+		super(...e), this._config = null, this._appliance = null, this._loaded = !1, this._unavailable = !1, this._photo = null, this._timer = 0, this._started = !1;
 	}
 	static getStubConfig() {
 		return { appliance_id: "" };
@@ -701,9 +701,9 @@ var ut = "/appliance-binder", dt = 3e5, en = 6e4, tn = (e) => e.warranty_days_le
 		if (this.hass && this._config) {
 			try {
 				let e = await X(this.hass);
-				this._appliance = e.find((e) => e.appliance_id === this._config?.appliance_id) ?? null;
-			} catch {
-				this._appliance = null;
+				this._appliance = e.find((e) => e.appliance_id === this._config?.appliance_id) ?? null, this._unavailable = !1;
+			} catch (e) {
+				console.error("Appliance Binder card: could not load appliances", e), this._appliance = null, this._unavailable = !0;
 			}
 			this._loaded = !0, this._refreshPhoto();
 		}
@@ -737,7 +737,7 @@ var ut = "/appliance-binder", dt = 3e5, en = 6e4, tn = (e) => e.warranty_days_le
 		let e = this._appliance;
 		if (!e) return I`<ha-card @click=${this._open}>
         <div class="empty">
-          ${this._loaded ? this._config.appliance_id ? "This appliance has been deleted." : "Choose an appliance." : ""}
+          ${this._loaded ? this._unavailable ? "Appliance Binder is not available." : this._config.appliance_id ? "Appliance not found." : "Choose an appliance." : ""}
         </div>
       </ha-card>`;
 		let t = [e.manufacturer, e.model].filter(Boolean).join(" ") || lt[e.category] || "", n = tn(e), r = e.warranty_days_left !== null && e.warranty_days_left >= 0 && e.warranty_days_left <= 30, i = nn(e);
@@ -758,7 +758,7 @@ var ut = "/appliance-binder", dt = 3e5, en = 6e4, tn = (e) => e.warranty_days_le
     </ha-card>`;
 	}
 };
-Z([J({ attribute: !1 })], Q.prototype, "hass", void 0), Z([Y()], Q.prototype, "_config", void 0), Z([Y()], Q.prototype, "_appliance", void 0), Z([Y()], Q.prototype, "_loaded", void 0), Z([Y()], Q.prototype, "_photo", void 0);
+Z([J({ attribute: !1 })], Q.prototype, "hass", void 0), Z([Y()], Q.prototype, "_config", void 0), Z([Y()], Q.prototype, "_appliance", void 0), Z([Y()], Q.prototype, "_loaded", void 0), Z([Y()], Q.prototype, "_unavailable", void 0), Z([Y()], Q.prototype, "_photo", void 0);
 var $ = class extends q {
 	constructor(...e) {
 		super(...e), this._config = null, this._appliances = [], this._fetched = !1;

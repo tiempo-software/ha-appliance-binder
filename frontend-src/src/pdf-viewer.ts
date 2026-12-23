@@ -6,6 +6,20 @@ import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist";
 let workerConfigured = false;
 
 /** Renders a PDF with page navigation, zoom and text search. */
+/** A sentence for the user; the PDF.js detail goes to the console. */
+export function pdfErrorText(err: unknown): string {
+  const { name, status, missing } = (err ?? {}) as { name?: string; status?: number; missing?: boolean };
+  if (name === "PasswordException") return "This PDF is protected with a password.";
+  if (name === "InvalidPDFException" || name === "FormatError") return "This file is not a readable PDF.";
+  if (name === "ResponseException") {
+    if (missing || status === 404) return "This file is no longer in the binder.";
+    if (status === 401 || status === 403) return "The link to this PDF has expired. Open it again.";
+    if (status === 503) return "Appliance Binder is not running. Try again in a moment.";
+    return "This PDF could not be loaded. Check the connection and try again.";
+  }
+  return "This PDF could not be opened.";
+}
+
 export class AbPdfViewer extends LitElement {
   @property() src = "";
   @property() staticUrl = "";
@@ -162,7 +176,9 @@ export class AbPdfViewer extends LitElement {
       await this.updateComplete;
       if (this._fitWidth) await this._fitToWidth();
     } catch (err) {
-      this._error = err instanceof Error ? err.message : String(err);
+      if ((err as { name?: string })?.name === "AbortException") return;
+      console.error("Appliance Binder: could not open PDF", err);
+      this._error = pdfErrorText(err);
     }
   }
 
@@ -350,7 +366,7 @@ export class AbPdfViewer extends LitElement {
       </div>
       <div class="pages" @scroll=${this._onScroll}>
         ${this._error
-          ? html`<div class="status error">This PDF could not be opened. ${this._error}</div>`
+          ? html`<div class="status error">${this._error}</div>`
           : !this._doc
             ? html`<div class="status">Loading…</div>`
             : Array.from({ length: this._pages }, (_, i) => i + 1).map(

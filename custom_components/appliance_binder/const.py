@@ -93,6 +93,9 @@ WARRANTY_EXPIRING_SOON_DAYS: Final = 30
 SIGNAL_FILES_UPDATED: Final = f"{DOMAIN}_files_updated"
 # Sent with (appliance_id, added task ids, removed task ids) when tasks change.
 SIGNAL_TASKS_UPDATED: Final = f"{DOMAIN}_tasks_updated"
+# Sent with (added ids, changed ids, removed ids) when appliances are added,
+# edited or deleted. The entry is not reloaded for these.
+SIGNAL_APPLIANCES_UPDATED: Final = f"{DOMAIN}_appliances_updated"
 EVENT_UPDATED: Final = f"{DOMAIN}_updated"
 
 # Maintenance.
@@ -106,6 +109,8 @@ ATTR_LAST_DONE: Final = "last_done"
 ATTR_NOTE: Final = "note"
 TASK_MAX_INTERVAL_DAYS: Final = 3660
 TASK_HISTORY_LIMIT: Final = 50
+# Persistent notification ids are this prefix plus the task id.
+NOTIFICATION_PREFIX: Final = f"{DOMAIN}_task_"
 # Care tasks typical for each category, offered in the panel as suggestions.
 # (name, interval in days)
 SUGGESTED_TASKS: Final[dict[str, tuple[tuple[str, int], ...]]] = {

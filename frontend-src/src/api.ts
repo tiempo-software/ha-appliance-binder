@@ -68,14 +68,32 @@ export async function uploadFile(
     body,
   });
   if (!response.ok) {
-    let message = `Upload failed (${response.status})`;
+    let message = uploadErrorText(response.status);
     try {
       const data = (await response.json()) as { message?: string };
-      if (data.message) message = data.message;
+      if (data.message) message = `${data.message}.`;
     } catch {
-      // keep the status message
+      // keep the message for the status
     }
+    console.error("Appliance Binder: upload failed", response.status, message);
     throw new Error(message);
+  }
+}
+
+/** What to tell the user when the server gave no message of its own. */
+export function uploadErrorText(status: number): string {
+  switch (status) {
+    case 401:
+    case 403:
+      return "You are not allowed to upload files.";
+    case 413:
+      return "The file is too large.";
+    case 415:
+      return "This type of file is not supported.";
+    case 503:
+      return "Appliance Binder is not running. Try again in a moment.";
+    default:
+      return "The upload failed. Try again.";
   }
 }
 

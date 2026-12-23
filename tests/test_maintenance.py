@@ -193,6 +193,39 @@ async def test_rename_replaces_button(
         await runtime.async_add_task(hass, DISHWASHER_ID, "clean THE filter", 10)
 
 
+async def test_notifications_go_with_the_appliance_and_the_entry(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    runtime = setup_entry.runtime_data
+    await runtime.async_add_task(
+        hass, FURNACE_ID, "Replace filter", 90, last_done=date(2020, 1, 1)
+    )
+    await runtime.async_add_task(
+        hass, DISHWASHER_ID, "Clean filter", 30, last_done=date(2020, 1, 1)
+    )
+    await hass.async_block_till_done()
+    assert len(_notifications(hass)) == 2
+
+    # Deleted from the panel: its notification goes, the other stays.
+    ws = await hass_ws_client(hass)
+    msg = await _call(
+        ws, {"type": "appliance_binder/appliances/delete", "appliance_id": FURNACE_ID}
+    )
+    assert msg["success"], msg
+    await hass.async_block_till_done()
+    notes = _notifications(hass)
+    assert len(notes) == 1
+    assert "Dishwasher" in next(iter(notes.values()))["message"]
+    assert hass.states.get(DUE).state == "1"
+
+    # The integration removed: nothing is left behind.
+    assert await hass.config_entries.async_remove(setup_entry.entry_id)
+    await hass.async_block_till_done()
+    assert not _notifications(hass)
+
+
 async def test_tasks_survive_reload_and_go_with_appliance(
     hass: HomeAssistant, setup_entry: MockConfigEntry
 ) -> None:

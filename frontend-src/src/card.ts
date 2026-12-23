@@ -51,6 +51,7 @@ export class ApplianceBinderCard extends LitElement {
   @state() private _config: CardConfig | null = null;
   @state() private _appliance: Appliance | null = null;
   @state() private _loaded = false;
+  @state() private _unavailable = false;
   @state() private _photo: { fileId: string; url: string; expires: number } | null = null;
 
   private _unsubscribe?: Promise<() => void>;
@@ -154,8 +155,11 @@ export class ApplianceBinderCard extends LitElement {
     try {
       const appliances = await fetchAppliances(this.hass);
       this._appliance = appliances.find((a) => a.appliance_id === this._config?.appliance_id) ?? null;
-    } catch {
+      this._unavailable = false;
+    } catch (err) {
+      console.error("Appliance Binder card: could not load appliances", err);
       this._appliance = null;
+      this._unavailable = true;
     }
     this._loaded = true;
     void this._refreshPhoto();
@@ -191,7 +195,13 @@ export class ApplianceBinderCard extends LitElement {
     if (!a) {
       return html`<ha-card @click=${this._open}>
         <div class="empty">
-          ${!this._loaded ? "" : this._config.appliance_id ? "This appliance has been deleted." : "Choose an appliance."}
+          ${!this._loaded
+            ? ""
+            : this._unavailable
+              ? "Appliance Binder is not available."
+              : this._config.appliance_id
+                ? "Appliance not found."
+                : "Choose an appliance."}
         </div>
       </ha-card>`;
     }

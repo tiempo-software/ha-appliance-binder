@@ -1,16 +1,59 @@
-"""Base entities."""
+"""Base entities, and how platforms add entities for appliances."""
 
 from __future__ import annotations
 
-from homeassistant.core import callback
+from collections.abc import Callable
+
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import Entity
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_track_time_change
 
-from .const import DOMAIN, SIGNAL_FILES_UPDATED
+from .const import DOMAIN, SIGNAL_APPLIANCES_UPDATED, SIGNAL_FILES_UPDATED
 from .models import Appliance
-from .runtime import BinderRuntime
+from .runtime import ApplianceBinderConfigEntry, BinderRuntime
+
+
+@callback
+def async_add_appliance_entities(
+    hass: HomeAssistant,
+    entry: ApplianceBinderConfigEntry,
+    runtime: BinderRuntime,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+    factory: Callable[[Appliance], list[Entity]],
+) -> None:
+    """Add a platform's entities for every appliance, now and when one is added.
+
+    Entities of a deleted appliance are removed by Home Assistant with the
+    appliance's subentry.
+    """
+
+    @callback
+    def _add(appliance_id: str) -> None:
+        appliance = runtime.appliance(appliance_id)
+        if appliance is None:
+            return
+        entities = factory(appliance)
+        if entities:
+            async_add_entities(entities, config_subentry_id=appliance.subentry_id)
+
+    for appliance_id in list(runtime.appliances):
+        _add(appliance_id)
+
+    @callback
+    def _on_appliances_updated(
+        added: tuple[str, ...], _changed: tuple[str, ...], _removed: tuple[str, ...]
+    ) -> None:
+        for appliance_id in added:
+            _add(appliance_id)
+
+    entry.async_on_unload(
+        async_dispatcher_connect(
+            hass, SIGNAL_APPLIANCES_UPDATED, _on_appliances_updated
+        )
+    )
 
 
 class BinderBaseEntity(Entity):
@@ -54,16 +97,25 @@ class BinderEntity(BinderBaseEntity):
         )
 
     async def async_added_to_hass(self) -> None:
-        """Binder-wide values change whenever any appliance's files do."""
+        """Binder-wide values change with any appliance's files or details."""
         await super().async_added_to_hass()
         self.async_on_remove(
             async_dispatcher_connect(
                 self.hass, SIGNAL_FILES_UPDATED, self._handle_files_updated
             )
         )
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass, SIGNAL_APPLIANCES_UPDATED, self._handle_appliances_updated
+            )
+        )
 
     @callback
     def _handle_files_updated(self, _appliance_id: str) -> None:
+        self.async_write_ha_state()
+
+    @callback
+    def _handle_appliances_updated(self, *_: tuple[str, ...]) -> None:
         self.async_write_ha_state()
 
 
@@ -88,11 +140,16 @@ class ApplianceEntity(BinderBaseEntity):
         return self._runtime.appliance(self._appliance.appliance_id) or self._appliance
 
     async def async_added_to_hass(self) -> None:
-        """Also listen for file changes on this appliance."""
+        """Also listen for file and detail changes on this appliance."""
         await super().async_added_to_hass()
         self.async_on_remove(
             async_dispatcher_connect(
                 self.hass, SIGNAL_FILES_UPDATED, self._handle_files_updated
+            )
+        )
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass, SIGNAL_APPLIANCES_UPDATED, self._handle_appliances_updated
             )
         )
 
@@ -100,6 +157,16 @@ class ApplianceEntity(BinderBaseEntity):
     def _handle_files_updated(self, appliance_id: str) -> None:
         if appliance_id == self._appliance.appliance_id:
             self._on_files_updated()
+            self.async_write_ha_state()
+
+    @callback
+    def _handle_appliances_updated(
+        self,
+        _added: tuple[str, ...],
+        changed: tuple[str, ...],
+        _removed: tuple[str, ...],
+    ) -> None:
+        if self._appliance.appliance_id in changed:
             self.async_write_ha_state()
 
     @callback
