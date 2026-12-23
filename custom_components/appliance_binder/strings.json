@@ -97,7 +97,7 @@
       },
       "error": {
         "warranty_end_before_purchase": "The warranty end date is before the purchase date.",
-        "invalid_website": "Enter a web address, for example https://www.example.com.",
+        "invalid_website": "Enter a web address such as the maker's support page.",
         "unsupported_file_type": "Only PDF, JPEG, PNG and WebP files are accepted.",
         "file_too_large": "The file is too large. PDFs up to 50 MB, images up to 20 MB.",
         "upload_missing": "The upload expired. Choose the file again."

@@ -89,7 +89,7 @@ MESSAGES = {
         "The warranty end date is before the purchase date."
     ),
     "unknown_area": "That area does not exist.",
-    "invalid_website": "Enter a web address, for example https://www.example.com.",
+    "invalid_website": "Enter a web address such as the maker's support page.",
 }
 
 
