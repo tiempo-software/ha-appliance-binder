@@ -1,6 +1,6 @@
 [project]
 name = "ha-appliance-binder"
-version = "0.1.0"
+version = "0.1.1"
 description = "Home Assistant integration that stores manuals, photos, warranty and maintenance data for appliances without a network connection."
 requires-python = ">=3.14.2"
 readme = "README.md"
