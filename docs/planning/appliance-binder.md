@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Phase 1 shipped 2026-12-22 and hardened 2026-12-23; phases 2 and 3 built and checked in the browser 2026-12-23. See What shipped |
+| **Status** | Phases 1 to 4 built, 2026-12-22 to 2026-12-23. Ready to publish once the repository is public, a release is cut and the license is chosen (question 11). See What shipped |
 | **Asked for by** | Adrian, 2026-12-22 |
 | **For** | Household admins (add and manage appliances); household members (look things up on phone or wall tablet); automations |
 | **Depends on** | Nothing blocking. Open questions 2, 3, 7 to 11 use their defaults. Target platform: Home Assistant 2026.12 |
@@ -293,8 +293,9 @@ Phase 3 (maintenance):
 
 Phase 4 (publishing):
 
-- [ ] Brand images ship in the integration directory; `manifest.json` carries one to three Marketplace categories; README follows the Marketplace section rules.
-- [ ] Documentation covers installation, every setup and options field, removal, data update behaviour, supported file types, limitations and troubleshooting.
+- [x] Brand images ship in the integration directory; `manifest.json` carries one to three Marketplace categories; README follows the Marketplace section rules.
+- [x] Documentation covers installation, every setup and options field, removal, data update behaviour, supported file types, limitations and troubleshooting.
+- [ ] Listed in the Marketplace catalog. Needs: public repository with description and topics, a published release, the HACS action passing, a pull request to hacs/default from a personal account. Not started; the repository is private.
 
 ## Rough size
 
@@ -332,13 +333,18 @@ Home Assistant 2026.12 no longer takes `http:` settings from YAML without an in-
 
 **Phase 3, 2026-12-23.** Maintenance tasks live in the same `.storage` index as the files (a `tasks` list; older indexes load unchanged). A task is a name, an interval in days, the date last done, optional notes and a capped history of log entries. Per appliance: a `next_maintenance` date sensor with every task's schedule as attributes, and one button per task (`{task} done`) that logs today; buttons appear and disappear with their tasks, and a renamed task keeps its entity id because Home Assistant restores a re-added unique id. On the binder device: a `maintenance_due` count and the `calendar.appliance_binder_maintenance` calendar, whose all-day events are each task's due dates, with an overdue task shown on today until it is logged, the appliance's panel path as the event location and recurrences generated for range queries. Three services take an appliance device and a task name: `log_maintenance`, `add_maintenance_task`, `remove_maintenance_task`; all writes, services and buttons included, honour the admin-only option through the call context. At Adrian's request the integration itself posts a Home Assistant notification per due task (the bell), with a link to the appliance, and clears it when the task is logged or removed; an option turns this off. For phones, the `Appliance maintenance reminder` blueprint uses the new `calendar.event_started` trigger with an offset input and the `mobile_app` notify device action; Home Assistant only installs its own blueprints, so the integration copies it into `blueprints/automation/appliance_binder/` on first setup and never overwrites it. The panel gained a Maintenance section (task list with due state, Done today, Edit, Remove, an inline add form, and one-tap suggestions per category), a "Maintenance due" marker in the list, and the card shows the soonest task. Tests: 101, with 11 new ones covering the model's date maths, the full entity lifecycle against the plan's example dates, rename, reload and appliance removal, every service and its errors, admin-only for services and buttons, the WebSocket commands, the notification option, blueprint installation and blueprint validity.
 
+**Phase 4, 2026-12-23.** Publishing, checked against the Marketplace guides (integrations, repository structure, releases, catalog, validation, hacs.json, brands, categories and manifest references, read 2026-12-23). Since Home Assistant 2026.3 a custom integration ships its own brand images in `custom_components/<domain>/brand/` and core's `brands` component serves them from there, so nothing goes to the brands repository; the artwork moved from `brands/` into that folder with `icon.png`, `icon@2x.png`, `logo.png`, `logo@2x.png` and a `dark_logo` pair with a white wordmark for dark themes, rendered by `scripts/render_brand.py` from `scripts/brand_icon.svg`. A test fetches each through `/api/brands/integration/appliance_binder/`. `manifest.json` already carried two valid categories (`appliances_cleaning`, `productivity_information.documents_photos`). `hacs.json` is down to the documented keys (`name`, `homeassistant`). The README was rewritten as the user documentation the Marketplace shows (installation, every appliance field, files and limits, where files live, maintenance, entities, actions, card, options, removal, limitations, troubleshooting), with the status note, custom-repository steps and developer sections wrapped in `ha-marketplace:exclude` markers; the developer material moved to `docs/development.md`, which also documents releasing (manifest `version` must equal the release tag, checked by the release workflow, which no longer rewrites the manifest) and the catalog submission steps.
+
+Not done, because each needs a decision or an action by Adrian: the license file (question 11), making the repository public with a description and topics, the first GitHub release, and the hacs/default pull request.
+
 Not yet verified:
 
 - The Companion apps on a phone (camera capture, the reminder blueprint), and Home Assistant OS specifics (media path, backups).
 - The card added through the dashboard editor and in a sections view; only rendered standalone so far.
 - The HACS action, which only runs on a public repository.
+- How the Marketplace renders the README with the exclude markers; only the markers' documented behaviour was followed.
 
-Phase 4 is unchanged. See Non-goals for the storage overview idea.
+See Non-goals for the storage overview idea.
 
 ## Sources
 

@@ -1,11 +1,13 @@
-"""Render icon.png, icon@2x.png and logo.png from the same geometry as icon.svg.
+"""Render the brand images from the same geometry as brand_icon.svg.
 
-The Home Assistant brands repository wants PNGs on a transparent background.
-Nothing on the dev Mac rasterises SVG with transparency, so this draws the
-icon again with Pillow, supersampled for smooth edges. Keep the numbers in
-step with icon.svg.
+Custom integrations ship their brand images in custom_components/<domain>/brand/
+as PNGs on a transparent background: icon.png (256), icon@2x.png (512),
+logo.png (256 tall) and logo@2x.png (512 tall), plus dark_logo variants with
+a white wordmark for dark themes. Nothing on the dev Mac
+rasterises SVG with transparency, so this draws the icon again with Pillow,
+supersampled for smooth edges. Keep the numbers in step with brand_icon.svg.
 
-    uv run python brands/appliance_binder/render.py
+    uv run python scripts/render_brand.py
 """
 
 from __future__ import annotations
@@ -14,7 +16,12 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-HERE = Path(__file__).parent
+OUT = (
+    Path(__file__).resolve().parents[1]
+    / "custom_components"
+    / "appliance_binder"
+    / "brand"
+)
 BLUE = "#03a9f4"
 INK = "#1c2b36"
 WHITE = "#ffffff"
@@ -85,31 +92,36 @@ def _font(size: int) -> ImageFont.FreeTypeFont:
     raise FileNotFoundError(msg)
 
 
-def draw_logo(icon: Image.Image) -> Image.Image:
-    """Draw the icon plus the wordmark, 256 px tall, transparent background."""
-    height = 256
+def draw_logo(icon: Image.Image, height: int, ink: str = INK) -> Image.Image:
+    """Draw the icon plus the wordmark, `height` px tall, transparent background."""
     text = "Appliance Binder"
-    font = _font(88)
+    font = _font(round(height * 88 / 256))
     probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
     left, top, right, bottom = probe.textbbox((0, 0), text, font=font)
-    width = height + 8 + (right - left) + 16
+    gap = round(height * 8 / 256)
+    pad = round(height * 16 / 256)
+    width = height + gap + (right - left) + pad
     image = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     image.alpha_composite(icon.resize((height, height), Image.LANCZOS))
     draw = ImageDraw.Draw(image)
     y = (height - (bottom - top)) / 2 - top
-    draw.text((height + 8 - left, y), text, font=font, fill=INK)
+    draw.text((height + gap - left, y), text, font=font, fill=ink)
     return image
 
 
 def main() -> None:
-    """Write the three PNGs next to this script."""
+    """Write the PNGs into the integration's brand folder."""
+    OUT.mkdir(exist_ok=True)
     big = draw_icon()
-    big.resize((256, 256), Image.LANCZOS).save(HERE / "icon.png")
-    big.resize((512, 512), Image.LANCZOS).save(HERE / "icon@2x.png")
-    draw_logo(big).save(HERE / "logo.png")
-    for name in ("icon.png", "icon@2x.png", "logo.png"):
-        with Image.open(HERE / name) as image:
-            print(name, image.size, image.mode)  # noqa: T201
+    big.resize((256, 256), Image.LANCZOS).save(OUT / "icon.png", optimize=True)
+    big.resize((512, 512), Image.LANCZOS).save(OUT / "icon@2x.png", optimize=True)
+    draw_logo(big, 256).save(OUT / "logo.png", optimize=True)
+    draw_logo(big, 512).save(OUT / "logo@2x.png", optimize=True)
+    draw_logo(big, 256, WHITE).save(OUT / "dark_logo.png", optimize=True)
+    draw_logo(big, 512, WHITE).save(OUT / "dark_logo@2x.png", optimize=True)
+    for path in sorted(OUT.glob("*.png")):
+        with Image.open(path) as image:
+            print(path.name, image.size, image.mode)  # noqa: T201
 
 
 if __name__ == "__main__":

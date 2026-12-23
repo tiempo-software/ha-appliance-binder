@@ -14,6 +14,7 @@ from homeassistant.helpers import (
     device_registry as dr,
     entity_registry as er,
 )
+from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant.common import (
@@ -343,3 +344,18 @@ async def test_card_module_is_loaded_on_every_page(
     urls = list(hass.data[DATA_EXTRA_MODULE_URL].urls)
     assert len(urls) == 1
     assert urls[0].startswith("/appliance_binder_static/appliance-binder-card.js?v=")
+
+
+async def test_brand_images_are_served_from_the_integration(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    hass_client: ClientSessionGenerator,
+) -> None:
+    """Home Assistant serves a custom integration's brand folder itself."""
+    assert await async_setup_component(hass, "brands", {})
+    client = await hass_client()
+    for name in ("icon.png", "icon@2x.png", "logo.png", "logo@2x.png", "dark_logo.png"):
+        response = await client.get(f"/api/brands/integration/{DOMAIN}/{name}")
+        assert response.status == 200, name
+        assert response.content_type == "image/png"
+        assert (await response.read()).startswith(b"\x89PNG")

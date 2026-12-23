@@ -1,104 +1,186 @@
-# Appliance Binder for Home Assistant
+# Appliance Binder
 
 A Home Assistant integration for the appliances that have no network connection: the dishwasher, the furnace, the water heater, the mixer. Each one becomes a Home Assistant device with its manual, photos, model and serial numbers, purchase date, warranty and maintenance schedule attached.
 
-> **Status:** phases 1 to 3 are built, pass their tests, and have been checked end to end in a live Home Assistant 2026.12.3, panel, card and maintenance included. Not yet tried in the Companion apps. Not published. The implementation plan and what shipped so far are in [docs/planning/appliance-binder.md](docs/planning/appliance-binder.md).
+<!-- ha-marketplace:exclude-start -->
+> **Status:** phases 1 to 4 are built, pass their tests, and have been checked end to end in a live Home Assistant 2026.12.3. Not yet tried in the Companion apps. Not yet listed in the Marketplace. The implementation plan and what shipped so far are in [docs/planning/appliance-binder.md](docs/planning/appliance-binder.md); development notes are in [docs/development.md](docs/development.md).
+<!-- ha-marketplace:exclude-end -->
 
 ## What it does
 
-Appliances are devices. Admins add one from Settings, Devices & services, the same way as any integration; any logged-in user can add, edit and delete one from the binder's own page (an option limits this to administrators). The whole binder can be exported as one ZIP, and a dashboard card shows one appliance and opens its page. It appears in Settings, Devices with manufacturer, model, model ID and serial number, can be placed in an Area and given labels, and has a link from its device page to its page in the binder.
-
-Documents and photos are stored in your Home Assistant media folder and only served to logged-in users. Upload the PDF manual, the receipt, the warranty card, and photos of the appliance and its rating plate. On the Companion app, adding a photo can open the camera. Photos are downscaled and have location data removed before they are stored. Files can also be kept on a NAS mounted through Home Assistant's network storage. Every file can be downloaded, and each appliance's files can be downloaded together as a ZIP.
-
-PDFs open inside Home Assistant on every platform, including the mobile apps, with page navigation, zoom and text search. Home Assistant has no PDF viewer of its own, so the binder includes one.
-
-Each appliance has entities: purchase date, warranty end date, days of warranty left, under warranty (yes or no), photo, next maintenance, and one button per maintenance task that logs it as done today. The binder itself has a count of appliances, a count of warranties ending within 30 days, a count of maintenance due, and one maintenance calendar for the whole house.
-
-Maintenance tasks are recurring intervals per appliance, such as "replace furnace filter every 90 days", with the date it was last done. Each kind of appliance comes with suggested tasks you can add with one tap. When a task is due, Home Assistant shows a notification with a link to the appliance (an option turns this off). For a reminder on your phone ahead of time, the integration installs the "Appliance maintenance reminder" blueprint under Settings, Automations, Blueprints: pick your phone and how far ahead, and it uses the calendar. Automations and voice assistants can use the `appliance_binder.log_maintenance`, `add_maintenance_task` and `remove_maintenance_task` actions, which take the appliance's device and the task's name.
+- **One device per appliance**, with manufacturer, model, model number and serial number, placed in an area, with a link from its device page to its page in the binder.
+- **Documents and photos**: the PDF manual, the receipt, the warranty card, photos of the appliance and its rating plate. Stored in your media folder, served only to logged-in users, downloadable one at a time, per appliance as a ZIP, or the whole binder at once.
+- **A PDF viewer inside Home Assistant**, on every platform including the mobile apps, with page navigation, zoom and text search.
+- **Warranty tracking**: end date, days left, under warranty yes or no, and a count of warranties ending within 30 days.
+- **Maintenance**: recurring tasks per appliance ("replace furnace filter every 90 days"), a log of when each was done, suggested tasks per kind of appliance, a next-maintenance date per appliance, a calendar of due dates, a notification in Home Assistant on the day something is due, and a blueprint that sends the reminder to your phone ahead of time.
+- **A sidebar page** for browsing and editing, and **a dashboard card** that shows one appliance.
 
 ## Requirements
 
-- Home Assistant 2026.12.0 or newer.
-- HACS or the Home Assistant Marketplace to install.
-- Any install type (Home Assistant OS, Container, Core). Network storage mounts require Home Assistant OS or Supervised.
+- Home Assistant 2026.12.0 or newer, any install type.
+- Keeping files on a NAS requires Home Assistant OS or Supervised, for the Network storage feature.
 
 ## Installation
 
-Not yet published. When it is:
+<!-- ha-marketplace:exclude-start -->
+Until the integration is listed in the Marketplace, add this repository's URL as a custom repository in the Marketplace (or in HACS) with the category **Integration**, then install Appliance Binder from there.
+<!-- ha-marketplace:exclude-end -->
 
-1. In HACS, add this repository as a custom integration repository and install Appliance Binder.
-2. Restart Home Assistant.
-3. Go to Settings, Devices & services, Add integration, and search for Appliance Binder.
-4. Open the integration and use Add appliance.
+1. Install Appliance Binder from the Marketplace, then restart Home Assistant.
+2. Go to **Settings**, **Devices & services**, **Add integration**, and search for **Appliance Binder**. It asks nothing; one binder is created.
+3. **Appliance Binder** appears in the sidebar. Open it and use **Add appliance**, or add appliances from the integration's page in Settings.
 
-To remove it, download anything you want to keep (Export binder), then delete the Appliance Binder entry in Settings, Devices & services. This removes every appliance device, its entities and its files.
+Only one binder can be added.
 
-## How it is built
+## Adding an appliance
 
-- One config entry is the binder. Each appliance is a config subentry, which is how Home Assistant lets you add, edit and remove sub-items from an integration page. Each subentry owns one device.
-- It talks to nothing on the network (`iot_class: calculated`).
-- Metadata (names, dates, warranty terms, maintenance tasks, document list) is kept in Home Assistant's storage helper under `.storage/`, so it is in every Home Assistant backup.
-- Files live in `appliance_binder/` inside Home Assistant's media directory, so photos are also visible in the media browser and the folder is part of a Home Assistant OS backup when Media is selected. An option moves them to another media directory, which is how you put them on a NAS: mount it with Network storage and choose that folder.
-- Files are served through an authenticated HTTP view. In-page viewers get short-lived signed URLs, the same mechanism Home Assistant uses for camera streams and the media browser.
-- The frontend is a sidebar panel plus an optional dashboard card, written in Lit, with PDF.js bundled. No external CDN.
-- It targets the 2026.12 APIs: config subentries, the dataclass form of `DeviceInfo`, `probatio` schemas, explicit `step_id` in flows, platform enums instead of `ATTR_*` constants.
-- It follows the Home Assistant integration quality scale where the rules apply: config flow, unique IDs, `has_entity_name`, `runtime_data`, translated entities, icons and exceptions, diagnostics with serial numbers redacted, reconfigure flow, unload and reload without restart, strict typing, and tests.
+Appliances can be added in two places that produce the same result: **Add appliance** on the Appliance Binder page in the sidebar, which any logged-in user can use, and **Add appliance** on the integration's page in Settings, which only administrators can open. Every field except the name is optional.
 
+| Field | Notes |
+|---|---|
+| Name | Shown everywhere. Required. |
+| Category | Dishwasher, refrigerator, freezer, oven, range, microwave, washer, dryer, furnace, air conditioner, heat pump, water heater, water softener, garbage disposal, range hood, coffee maker, vacuum, lawn mower, garage door opener, tool, electronics, or other. Decides the icon and the suggested maintenance tasks. |
+| Manufacturer, Model, Model number, Serial number | Shown on the device page. Model is the name as printed on the appliance; model number is the exact number from the rating plate, if different. |
+| Area | The device is placed in this area. It can be moved later from the device page like any other device. |
+| Purchase date, Purchase price, Retailer | Price is a number in your own currency. |
+| Warranty length | In months from the purchase date. Ignored when an end date is given. |
+| Warranty end date | Overrides the warranty length. Must not be before the purchase date. |
+| Notes | Free text, up to 5000 characters. |
+| Manual (PDF), Photo | Optional first files. More can be added later from the appliance's page. |
+
+**Editing** uses the same form: **Edit** on the appliance's page in the binder, or **Edit appliance** on the integration's page in Settings. Documents and photos are managed on the appliance's page in the binder.
+
+**Deleting** an appliance removes its device, its entities, its maintenance tasks and its files at once. The delete dialog lists the files and offers to download them first.
+
+## Documents and photos
+
+Open an appliance in the binder to upload, view, download and delete its files.
+
+- **Documents** are PDFs, labelled as manual, receipt, warranty, service record or other. They open in the built-in viewer.
+- **Photos** are JPEG, PNG or WebP. In the Companion app, **Take picture** opens the camera. Photos are downscaled to 2048 pixels on the long edge and have location and camera data (EXIF) removed before they are stored. The newest photo is the appliance's image entity.
+- **Accepted files** are PDF, JPEG, PNG and WebP, checked by content rather than by name. SVG, HTML and everything else are refused. PDFs can be up to 50 MB and images up to 20 MB or 40 megapixels. iPhone photos arrive as JPEG; iOS converts HEIC when a web page asks for an image.
+- **Download** any file from its row, every file of one appliance with **Download all** (a ZIP with an `appliance.json` summary), or the whole binder with **Export binder** at the top of the appliance list (a ZIP with a folder per appliance and a `binder.json` index).
+
+### Where files are kept
+
+Files are stored under `appliance_binder/` in Home Assistant's media folder (`/media` on Home Assistant OS), under generated names. They are served only to logged-in users, never through the unauthenticated `www` folder. Photos are also visible in the media browser. On Home Assistant OS, the folder is included in a backup when **Media** is selected.
+
+To keep files on a NAS, mount it under **Settings**, **System**, **Storage**, **Network storage** with usage **Media**, then set the integration's **Storage folder** option to a folder on that mount. Changing the folder does not move existing files.
+
+Names, dates, warranty terms, maintenance tasks and the file list are kept in Home Assistant's own storage (`.storage/`), which every backup includes.
+
+## Maintenance
+
+Each appliance's page has a **Maintenance** section.
+
+- **Add task** asks for the task's name, how often in days (1 to 3660), when it was last done (defaults to today, can be left empty), and notes. Below the list, suggested tasks for that kind of appliance are added with one tap.
+- **Done today** logs the task as done and moves the next due date forward. Each task keeps its last 50 log entries.
+- **Edit** changes the name, interval, last done date or notes. **Remove** deletes the task and its log.
+
+A task is due on its last done date plus the interval. A task that has never been logged has no due date until it is logged once.
+
+**Notifications.** On the day a task is due, Home Assistant shows a notification with a link to the appliance. It is cleared when the task is logged or removed. The **Show a notification in Home Assistant when maintenance is due** option turns this off.
+
+**Reminders on your phone.** The integration installs the **Appliance maintenance reminder** blueprint under **Settings**, **Automations & scenes**, **Blueprints**. Create an automation from it, pick the phone to notify (it must run the Companion app) and how far ahead to send the reminder. The reminder names the appliance and task and opens the appliance's page when tapped. The blueprint is copied once, so your edits to it are kept.
+
+## Entities
+
+Every appliance device has:
+
+| Entity | Notes |
+|---|---|
+| Purchase date (date) | Can be set from the entity or an automation. |
+| Warranty end (sensor) | Date, or unknown without a warranty. |
+| Warranty days left (sensor) | Counts down daily and goes negative once the warranty has ended. |
+| Under warranty (binary sensor) | |
+| Photo (image) | The newest photo. |
+| Next maintenance (sensor) | The soonest due date across the appliance's tasks, with the task name as an attribute. |
+| *Task* done (button) | One per maintenance task. Pressing it logs the task as done today. |
+
+The **Appliance Binder** service device has: **Appliances** (count), **Warranties ending within 30 days** (count), **Maintenance due** (count of due tasks, with their names as an attribute) and the **Maintenance** calendar, which holds one all-day event per due date for every task, named "Appliance: Task".
+
+Nothing is polled. Entities update when something changes in the binder and at midnight, when dates roll over.
+
+## Actions
+
+Automations, scripts and voice assistants can call these actions. Each takes one or more appliance devices and a task name (matched without regard to case).
+
+| Action | Fields |
+|---|---|
+| `appliance_binder.log_maintenance` | `device_id`, `task`, optional `done_on` (date, default today) and `note` |
+| `appliance_binder.add_maintenance_task` | `device_id`, `task`, `interval_days`, optional `last_done` |
+| `appliance_binder.remove_maintenance_task` | `device_id`, `task` |
+
+## Dashboard card
+
+Add the **Appliance Binder** card from the dashboard editor and pick an appliance. It shows the name, model, area, next maintenance, warranty, file counts and the latest photo, and opens the appliance's page when tapped.
+
+```yaml
+type: custom:appliance-binder-card
+appliance_id: 01MAG7R9MP8VTB9ER6KA0Z3ZTX
+show_photo: true
+```
+
+The appliance ID is in the address of the appliance's page in the binder.
+
+## Options
+
+Open the integration in **Settings**, **Devices & services** and choose **Configure**.
+
+| Option | Default | Notes |
+|---|---|---|
+| Storage folder | `appliance_binder` in the media folder | Must be inside a media directory and must already exist. |
+| Only administrators can add, change or delete | Off | When off, every logged-in user can add appliances, upload and delete files and log maintenance. Viewing and downloading is always open to every logged-in user. |
+| Show a notification in Home Assistant when maintenance is due | On | One notification per due task, cleared when it is logged. |
+
+Changing an option reloads the integration; nothing is lost.
+
+## Removing the integration
+
+Download anything you want to keep with **Export binder** first. Then delete the Appliance Binder entry in **Settings**, **Devices & services**. This removes every appliance device, its entities, the maintenance tasks, every stored file and the storage folder. Deleting a single appliance from its device page or the binder removes only that appliance's data and files.
+
+## Limitations
+
+- One binder per Home Assistant.
+- Files are PDF, JPEG, PNG and WebP only. No Office documents, no videos.
+- Appliances are not shared between Home Assistant instances, and the binder has no import; the export ZIP is for your own records.
+- The integration talks to nothing outside Home Assistant: no manual lookup service, no product database.
+
+## Troubleshooting
+
+- **"Appliance Binder is not loaded"** when adding an appliance, or the entry shows an error in Settings: the storage folder is missing or not writable. Check the **Storage folder** option; with a NAS, check that the mount is connected. The integration retries on its own.
+- **"Only administrators can change appliances"**: the **Only administrators can add, change or delete** option is on. An administrator can turn it off under Configure.
+- **The device page shows "logo not available"** on Home Assistant older than 2026.3. Newer versions read the integration's own images.
+- **No notification when a task is due**: the option is off, or the task has never been logged, so it has no due date. The notification appears at midnight on the due day and whenever the task is changed.
+- **The phone reminder does not arrive**: open the automation created from the blueprint and check that the calendar is the binder's **Maintenance** calendar and the device runs the Companion app. The reminder fires once per due date, the chosen time ahead of midnight.
+- **The sidebar entry is missing** after a Home Assistant upgrade: reload the page. If it stays missing, the integration failed to load; see the first item.
+- **A file upload fails**: files are checked by content. A PDF renamed from another format, a file over the size limit, or an image over 40 megapixels is refused with a message saying why.
+
+For anything else, open an issue in the repository with the integration's diagnostics download (serial numbers and prices are redacted from it).
+
+<!-- ha-marketplace:exclude-start -->
 ## Security
 
-- Any logged-in Home Assistant user can view, download, add, edit, upload and delete. An option restricts writes to admins. Deleting is immediate, so the delete dialog lists the files and offers a download first.
-- Uploads are checked by content (magic bytes), not file extension. Accepted: PDF, JPEG, PNG, WebP. Refused: SVG, HTML and everything else. Size limits apply during the upload, and images are refused by declared pixel count before they are decoded. iPhone photos arrive as JPEG: iOS converts HEIC when a web page asks for images.
+- Any logged-in Home Assistant user can view, download, add, edit, upload and delete. An option restricts writes to administrators. Deleting is immediate, so the delete dialog lists the files and offers a download first.
+- Uploads are checked by content (magic bytes), not file extension. Size limits apply during the upload, and images are refused by declared pixel count before they are decoded.
 - Files are stored under generated names. The original filename is kept as metadata only and never used as a path.
-- Files are served with `nosniff` and a sandboxing Content-Security-Policy, and never from the unauthenticated `www` folder.
-- Photos have EXIF data removed before storage.
-- Diagnostics downloads redact serial numbers and purchase prices.
+- Files are served through an authenticated view with `nosniff` and a sandboxing Content-Security-Policy. In-page viewers get short-lived signed URLs, the same mechanism Home Assistant uses for camera streams and the media browser.
+- Photos have EXIF data removed before storage. Diagnostics redact serial numbers and purchase prices.
 
-The plan has the full threat model and the open questions.
-
-## Roadmap
-
-| Phase | Scope |
-|---|---|
-| 1 | Config entry and appliance subentries, devices, core entities, storage, authenticated file serving and download, minimal panel with PDF viewer |
-| 2 | Full panel: appliance list and detail pages, add and edit forms for every user, photo gallery, camera capture, document management, binder export, dashboard card |
-| 3 | Maintenance: recurring tasks, calendar, next-due sensors, log button, notification blueprint |
-| 4 | Marketplace listing, brand images, documentation, optional external storage sync |
+The plan has the full threat model.
 
 ## Related projects
 
 - [HAventory](https://github.com/chrreiter/HAventory): a household inventory inside Home Assistant with photo and PDF attachments. Items are inventory records, not Home Assistant devices.
-- [Notice Facile](https://github.com/noticefacile/ha-notice-facile): adds a link to the user manual on a device page by looking up brand and model in an online library. Works with any device that has a manufacturer and model, so it works with appliances added here.
+- [Notice Facile](https://github.com/noticefacile/ha-notice-facile): adds a link to the user manual on a device page by looking up brand and model in an online library. Works with appliances added here.
 - [Product Warranty](https://github.com/ImTiagoSousa/Warranty): warranty expiry tracking with receipt storage.
 - [Homebox Plus](https://github.com/NasserFuchs/ha-homebox-plus): Home Assistant front end for a separate Homebox inventory server.
 
 ## Development
 
-Requirements: Python 3.14 (via `uv`), Node 24.
-
-```sh
-# Python: Home Assistant 2026.12.3, its official pytest-homeassistant harness, ruff, mypy.
-# The live group adds the core libraries a running UI needs; tests do not.
-uv sync --group dev --group live
-uv run pytest --cov
-uv run ruff check . && uv run ruff format --check . && uv run mypy
-
-# Frontend: Lit + TypeScript + PDF.js, built with Vite into custom_components/appliance_binder/frontend/
-cd frontend-src && npm install && npm run build
-
-# After editing strings.json
-uv run python scripts/sync_translations.py
-```
-
-Tests use Home Assistant's own `pytest-homeassistant` package, released in step with each Home Assistant version. Upgrade `homeassistant`, `pytest-homeassistant` and `home-assistant-frontend` together in `pyproject.toml`. The built frontend is committed so the integration installs from the repository without a build step.
-
-### Manual testing
-
-`scripts/dev_ha.sh` starts Home Assistant 2026.12.3 from the project venv on http://localhost:8124, bound to 127.0.0.1 only, with this integration mounted. Its state lives in `.ha-config/`, which git ignores, so what you add survives restarts; delete the folder to start over. On the first run, create an account in the onboarding screens, then go to Settings, Devices & services, Add integration and pick Appliance Binder. Add appliances from the integration's page (Add appliance), and open the Appliance Binder entry in the sidebar to see the panel. Code changes to the integration need a restart of the script. Panel changes need `npm run build` in `frontend-src/`, then a restart and a browser reload, because the script's URL is keyed on the built file.
-
-To try it in your own Home Assistant, copy `custom_components/appliance_binder` into its `custom_components` folder and restart. On the Companion apps, add your dev machine's address as a server to test the panel on a phone.
-
-UI copy and visual rules follow [LLM UI Smells](https://gist.github.com/birep/bb865b2799d3f86d55fde62d7911afbb): plain functional copy, no emoji in controls or headings, badges only for exceptional state, no decoration that does not communicate state or hierarchy, Home Assistant's own CSS variables for theming.
+See [docs/development.md](docs/development.md) for the toolchain, tests, the local Home Assistant instance, brand images and how to cut a release.
 
 ## License
 
 To be decided. Apache-2.0 is the proposed default, matching Home Assistant.
+<!-- ha-marketplace:exclude-end -->

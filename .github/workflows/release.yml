@@ -10,14 +10,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Stamp the release version into the manifest
+      - name: Check that the manifest version matches the release tag
         run: |
           python3 - <<'PY'
-          import json, os, pathlib
-          p = pathlib.Path("custom_components/appliance_binder/manifest.json")
-          m = json.loads(p.read_text())
-          m["version"] = os.environ["GITHUB_REF_NAME"].lstrip("v")
-          p.write_text(json.dumps(m, indent=2) + "\n")
+          import json, os, pathlib, sys
+          manifest = json.loads(pathlib.Path("custom_components/appliance_binder/manifest.json").read_text())
+          tag = os.environ["GITHUB_REF_NAME"].removeprefix("v")
+          if manifest["version"] != tag:
+              sys.exit(f"manifest.json has version {manifest['version']} but the release tag is {tag}")
           PY
       - run: cd custom_components/appliance_binder && zip -r ../../appliance_binder.zip .
       - uses: softprops/action-gh-release@v2
