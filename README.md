@@ -10,7 +10,7 @@ A Home Assistant integration for appliances that have no network connection. Eac
 - Tracks warranties: end date, days left, whether the appliance is under warranty, and how many warranties end within 30 days.
 - Tracks maintenance: recurring tasks per appliance ("replace furnace filter every 90 days"), a log of when each was done, suggested tasks for each kind of appliance, a next-maintenance date, a calendar of due dates, a notification in Home Assistant on the day a task is due, and a blueprint that sends the reminder to your phone ahead of time.
 - Shows how much space the files take, in total and per appliance.
-- Has a sidebar page for browsing and editing, and a dashboard card that shows one appliance.
+- Adds an Appliance Binder entry to Home Assistant's sidebar, which opens the page for browsing and editing, and a dashboard card that shows one appliance.
 
 ![The Appliance Binder page: appliances grouped by area, as cards with their newest photo, with the binder's storage figures above them](docs/screenshots/appliance-list-light.png#gh-light-mode-only)
 <!-- ha-marketplace:exclude-start -->
