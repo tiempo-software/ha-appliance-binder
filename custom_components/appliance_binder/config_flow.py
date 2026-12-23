@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+import re
 from typing import Any
+from urllib.parse import urlsplit
 
 from homeassistant.config_entries import (
     ConfigEntry,
@@ -28,6 +30,7 @@ from homeassistant.helpers.selector import (
     SelectSelectorMode,
     TextSelector,
     TextSelectorConfig,
+    TextSelectorType,
 )
 from homeassistant.util import dt as dt_util, ulid as ulid_util
 import probatio
@@ -51,11 +54,13 @@ from .const import (
     CONF_SERIAL_NUMBER,
     CONF_WARRANTY_END,
     CONF_WARRANTY_MONTHS,
+    CONF_WEBSITE,
     DOMAIN,
     OPT_ADMIN_ONLY_WRITES,
     OPT_NOTIFY_WHEN_DUE,
     OPT_STORAGE_DIR,
     SUBENTRY_TYPE_APPLIANCE,
+    WEBSITE_MAX_LENGTH,
 )
 from .runtime import ApplianceBinderConfigEntry, BinderRuntime
 
@@ -66,9 +71,13 @@ _TEXT_FIELDS = (
     CONF_MODEL_ID,
     CONF_SERIAL_NUMBER,
     CONF_RETAILER,
+    CONF_WEBSITE,
     CONF_NOTES,
 )
 _UPLOAD_FIELDS = (CONF_MANUAL_UPLOAD, CONF_PHOTO_UPLOAD)
+# Anything that starts like a URL scheme, so a typed "javascript:" is not
+# turned into https://javascript:.
+_HAS_SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 
 
 class ApplianceBinderConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -196,6 +205,9 @@ def appliance_schema() -> probatio.Schema:
                 )
             ),
             probatio.Optional(CONF_WARRANTY_END): DateSelector(),
+            probatio.Optional(CONF_WEBSITE): TextSelector(
+                TextSelectorConfig(type=TextSelectorType.URL)
+            ),
             probatio.Optional(CONF_NOTES): TextSelector(
                 TextSelectorConfig(multiline=True)
             ),
@@ -231,16 +243,32 @@ def clean_appliance_input(user_input: Mapping[str, Any]) -> dict[str, Any]:
             data.pop(CONF_WARRANTY_MONTHS)
     if CONF_PURCHASE_PRICE in data:
         data[CONF_PURCHASE_PRICE] = round(float(data[CONF_PURCHASE_PRICE]), 2)
+    if CONF_WEBSITE in data and not _HAS_SCHEME.match(data[CONF_WEBSITE]):
+        # People type the address as the browser bar shows it, without https.
+        data[CONF_WEBSITE] = f"https://{data[CONF_WEBSITE]}"
     return data
 
 
-def validate_dates(data: Mapping[str, Any]) -> dict[str, str]:
-    """Cross-field checks. Returns form errors."""
+def is_web_url(value: str) -> bool:
+    """Whether a string is an http or https address with a host."""
+    if len(value) > WEBSITE_MAX_LENGTH or any(c.isspace() for c in value):
+        return False
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return False
+    return parts.scheme in ("http", "https") and bool(parts.hostname)
+
+
+def validate_input(data: Mapping[str, Any]) -> dict[str, str]:
+    """Check date order and the website address. Returns form errors."""
     errors: dict[str, str] = {}
     purchase = dt_util.parse_date(str(data.get(CONF_PURCHASE_DATE, "")))
     end = dt_util.parse_date(str(data.get(CONF_WARRANTY_END, "")))
     if purchase and end and end < purchase:
         errors[CONF_WARRANTY_END] = "warranty_end_before_purchase"
+    if CONF_WEBSITE in data and not is_web_url(data[CONF_WEBSITE]):
+        errors[CONF_WEBSITE] = "invalid_website"
     return errors
 
 
@@ -294,7 +322,7 @@ class ApplianceSubentryFlow(ConfigSubentryFlow):
         errors: dict[str, str] = {}
         if user_input is not None:
             data = clean_appliance_input(user_input)
-            errors = validate_dates(data)
+            errors = validate_input(data)
             if not errors:
                 await self._async_handle_uploads(
                     self.hass, runtime, self._appliance_id, user_input, errors
@@ -323,7 +351,7 @@ class ApplianceSubentryFlow(ConfigSubentryFlow):
         errors: dict[str, str] = {}
         if user_input is not None:
             data = clean_appliance_input(user_input)
-            errors = validate_dates(data)
+            errors = validate_input(data)
             if not errors:
                 await self._async_handle_uploads(
                     self.hass, runtime, appliance_id, user_input, errors

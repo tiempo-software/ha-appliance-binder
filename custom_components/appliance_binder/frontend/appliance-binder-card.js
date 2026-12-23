@@ -563,8 +563,26 @@ function st(e, t) {
 function ct(e) {
 	return e >= 1e9 ? `${(e / 1e9).toFixed(1)} GB` : e >= 1e6 ? `${(e / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(e / 1e3))} KB`;
 }
+function lt(e) {
+	let t = e.tasks.filter((e) => e.days_until_due !== null);
+	if (!t.length) return null;
+	let n = t.reduce((e, t) => (t.days_until_due ?? 0) < (e.days_until_due ?? 0) ? t : e), r = n.days_until_due ?? 0;
+	return r < 0 ? {
+		text: `${n.name} overdue by ${-r} ${r === -1 ? "day" : "days"}`,
+		due: !0
+	} : r === 0 ? {
+		text: `${n.name} due today`,
+		due: !0
+	} : r === 1 ? {
+		text: `${n.name} due tomorrow`,
+		due: !1
+	} : {
+		text: `${n.name} due in ${r} days`,
+		due: !1
+	};
+}
 // src/labels.ts
-var lt = {
+var ut = {
 	dishwasher: "Dishwasher",
 	refrigerator: "Refrigerator",
 	freezer: "Freezer",
@@ -596,21 +614,7 @@ function Z(e, t, n, r) {
 	return i > 3 && a && Object.defineProperty(t, n, a), a;
 }
 // src/card.ts
-var ut = "/appliance-binder", dt = 3e5, en = 6e4, tn = (e) => e.warranty_days_left === null ? "" : e.warranty_days_left < 0 ? "Warranty ended" : e.warranty_days_left === 0 ? "Warranty ends today" : `Warranty ends in ${e.warranty_days_left} days`, nn = (e) => {
-	let t = e.tasks.filter((e) => e.days_until_due !== null);
-	if (!t.length) return null;
-	let n = t.reduce((e, t) => (t.days_until_due ?? 0) < (e.days_until_due ?? 0) ? t : e), r = n.days_until_due ?? 0;
-	return r < 0 ? {
-		text: `${n.name} overdue by ${-r} days`,
-		due: !0
-	} : r === 0 ? {
-		text: `${n.name} due today`,
-		due: !0
-	} : {
-		text: `${n.name} due in ${r} days`,
-		due: !1
-	};
-}, rn = (e) => {
+var dt = "/appliance-binder", en = 3e5, tn = 6e4, nn = (e) => e.warranty_days_left === null ? "" : e.warranty_days_left < 0 ? "Warranty ended" : e.warranty_days_left === 0 ? "Warranty ends today" : `Warranty ends in ${e.warranty_days_left} days`, rn = (e) => {
 	let t = e.files.filter((e) => e.kind === "document").length, n = e.files.length - t, r = [];
 	t && r.push(t === 1 ? "1 document" : `${t} documents`), n && r.push(n === 1 ? "1 photo" : `${n} photos`);
 	let i = e.files.reduce((e, t) => e + t.size, 0);
@@ -689,7 +693,7 @@ var ut = "/appliance-binder", dt = 3e5, en = 6e4, tn = (e) => e.warranty_days_le
 		};
 	}
 	connectedCallback() {
-		super.connectedCallback(), this._timer = window.setInterval(() => void this._refreshPhoto(), dt);
+		super.connectedCallback(), this._timer = window.setInterval(() => void this._refreshPhoto(), en);
 	}
 	disconnectedCallback() {
 		super.disconnectedCallback(), window.clearInterval(this._timer), this._unsubscribe?.then((e) => e()), this._unsubscribe = void 0, this._started = !1;
@@ -720,7 +724,7 @@ var ut = "/appliance-binder", dt = 3e5, en = 6e4, tn = (e) => e.warranty_days_le
 			return;
 		}
 		let n = t.reduce((e, t) => t.uploaded_at > e.uploaded_at ? t : e), r = Date.now();
-		if (this._photo?.fileId === n.file_id && this._photo.expires > r + en) return;
+		if (this._photo?.fileId === n.file_id && this._photo.expires > r + tn) return;
 		let { url: i, expires_in: a } = await ot(this.hass, n.file_id);
 		this._photo = {
 			fileId: n.file_id,
@@ -730,7 +734,7 @@ var ut = "/appliance-binder", dt = 3e5, en = 6e4, tn = (e) => e.warranty_days_le
 	}
 	_open() {
 		let e = this._appliance;
-		history.pushState(null, "", e ? `${ut}/${e.appliance_id}` : ut), window.dispatchEvent(new CustomEvent("location-changed"));
+		history.pushState(null, "", e ? `${dt}/${e.appliance_id}` : dt), window.dispatchEvent(new CustomEvent("location-changed"));
 	}
 	render() {
 		if (!this._config) return R;
@@ -740,7 +744,7 @@ var ut = "/appliance-binder", dt = 3e5, en = 6e4, tn = (e) => e.warranty_days_le
           ${this._loaded ? this._unavailable ? "Appliance Binder is not available." : this._config.appliance_id ? "Appliance not found." : "Choose an appliance." : ""}
         </div>
       </ha-card>`;
-		let t = [e.manufacturer, e.model].filter(Boolean).join(" ") || lt[e.category] || "", n = tn(e), r = e.warranty_days_left !== null && e.warranty_days_left >= 0 && e.warranty_days_left <= 30, i = nn(e);
+		let t = [e.manufacturer, e.model].filter(Boolean).join(" ") || ut[e.category] || "", n = nn(e), r = e.warranty_days_left !== null && e.warranty_days_left >= 0 && e.warranty_days_left <= 30, i = lt(e);
 		return I`<ha-card @click=${this._open} role="link" tabindex="0" aria-label=${`Open ${e.name} in Appliance Binder`}
       @keydown=${(e) => {
 			(e.key === "Enter" || e.key === " ") && (e.preventDefault(), this._open());

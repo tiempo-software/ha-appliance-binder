@@ -27,6 +27,9 @@ CONF_RETAILER: Final = "retailer"
 CONF_WARRANTY_MONTHS: Final = "warranty_months"
 CONF_WARRANTY_END: Final = "warranty_end"
 CONF_NOTES: Final = "notes"
+# The product or support page for the appliance. http(s) only.
+CONF_WEBSITE: Final = "website"
+WEBSITE_MAX_LENGTH: Final = 2000
 # Upload fields in the form. They hold a file_upload id and are consumed on submit.
 CONF_MANUAL_UPLOAD: Final = "manual_upload"
 CONF_PHOTO_UPLOAD: Final = "photo_upload"

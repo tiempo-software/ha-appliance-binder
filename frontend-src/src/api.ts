@@ -1,4 +1,4 @@
-import type { Appliance, AppliancePayload, BinderConfig, HomeAssistant, MaintenanceTask, TaskFields } from "./types";
+import type { Appliance, AppliancePayload, BinderConfig, FileFields, HomeAssistant, MaintenanceTask, StoredFile, TaskFields } from "./types";
 
 export const fetchConfig = (hass: HomeAssistant) =>
   hass.callWS<BinderConfig>({ type: "appliance_binder/config" });
@@ -46,6 +46,9 @@ export const removeTask = (hass: HomeAssistant, taskId: string) =>
 
 export const logTask = (hass: HomeAssistant, taskId: string, doneOn: string | null = null, note: string | null = null) =>
   hass.callWS<MaintenanceTask>({ type: "appliance_binder/tasks/log", task_id: taskId, done_on: doneOn, note });
+
+export const updateFile = (hass: HomeAssistant, fileId: string, fields: FileFields) =>
+  hass.callWS<StoredFile>({ type: "appliance_binder/files/update", file_id: fileId, ...fields });
 
 export const deleteFile = (hass: HomeAssistant, fileId: string) =>
   hass.callWS<{ deleted: string }>({

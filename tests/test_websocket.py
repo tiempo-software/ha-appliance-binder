@@ -129,6 +129,125 @@ async def test_delete_file(
     assert msg["error"]["code"] == "not_found"
 
 
+async def test_update_file(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    hass_ws_client: WebSocketGenerator,
+    png_bytes: bytes,
+) -> None:
+    runtime = setup_entry.runtime_data
+    stored = await _add_pdf(hass, setup_entry)
+    path = fs.file_path(runtime.root, stored)
+    ws = await hass_ws_client(hass)
+
+    # Rename and relabel in one go. The file on disk keeps its generated name.
+    await ws.send_json_auto_id(
+        {
+            "type": "appliance_binder/files/update",
+            "file_id": stored.file_id,
+            "name": "  Owner manual 2nd edition  ",
+            "document_type": "warranty",
+        }
+    )
+    msg = await ws.receive_json()
+    assert msg["success"], msg
+    assert msg["result"]["original_name"] == "Owner manual 2nd edition"
+    assert msg["result"]["document_type"] == "warranty"
+    assert path.is_file()
+    assert runtime.store.get(stored.file_id).original_name == "Owner manual 2nd edition"
+    appliance = runtime.appliance(DISHWASHER_ID)
+    assert appliance.documents[0].document_type == "warranty"
+
+    # Only the fields sent change.
+    await ws.send_json_auto_id(
+        {
+            "type": "appliance_binder/files/update",
+            "file_id": stored.file_id,
+            "document_type": "receipt",
+        }
+    )
+    msg = await ws.receive_json()
+    assert msg["result"]["original_name"] == "Owner manual 2nd edition"
+    assert msg["result"]["document_type"] == "receipt"
+
+    # A download is called by the new name, with the extension added.
+    stored = runtime.store.get(stored.file_id)
+    assert fs.safe_download_name(stored.original_name, stored.extension) == (
+        "Owner manual 2nd edition.pdf"
+    )
+
+    # A photo can be renamed but has no document type.
+    src = runtime.root / fs.TMP_DIRNAME / "p.bin"
+    src.write_bytes(png_bytes)
+    photo = await runtime.async_ingest_path(hass, DISHWASHER_ID, src, "IMG_1.png", None)
+    await ws.send_json_auto_id(
+        {
+            "type": "appliance_binder/files/update",
+            "file_id": photo.file_id,
+            "name": "Rating plate",
+            "document_type": "manual",
+        }
+    )
+    msg = await ws.receive_json()
+    assert msg["success"], msg
+    assert msg["result"]["original_name"] == "Rating plate"
+    assert msg["result"]["document_type"] is None
+
+    # Refusals: blank name, unknown type, unknown file.
+    await ws.send_json_auto_id(
+        {
+            "type": "appliance_binder/files/update",
+            "file_id": stored.file_id,
+            "name": "   ",
+        }
+    )
+    msg = await ws.receive_json()
+    assert not msg["success"]
+    assert msg["error"]["code"] == "invalid_input"
+    assert msg["error"]["message"] == "Enter a name."
+    await ws.send_json_auto_id(
+        {
+            "type": "appliance_binder/files/update",
+            "file_id": stored.file_id,
+            "document_type": "poem",
+        }
+    )
+    msg = await ws.receive_json()
+    assert msg["error"]["code"] == "invalid_format"
+    await ws.send_json_auto_id(
+        {"type": "appliance_binder/files/update", "file_id": "nope", "name": "X"}
+    )
+    msg = await ws.receive_json()
+    assert msg["error"]["code"] == "not_found"
+
+
+async def test_update_file_admin_only(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    hass_ws_client: WebSocketGenerator,
+    hass_read_only_access_token: str,
+) -> None:
+    hass.config_entries.async_update_entry(
+        setup_entry, options={OPT_ADMIN_ONLY_WRITES: True}
+    )
+    await hass.async_block_till_done()
+    stored = await _add_pdf(hass, setup_entry)
+    ws = await hass_ws_client(hass, hass_read_only_access_token)
+    await ws.send_json_auto_id(
+        {
+            "type": "appliance_binder/files/update",
+            "file_id": stored.file_id,
+            "name": "Mine now",
+        }
+    )
+    msg = await ws.receive_json()
+    assert not msg["success"]
+    assert msg["error"]["code"] == "unauthorized"
+    assert setup_entry.runtime_data.store.get(stored.file_id).original_name == (
+        "Manual.pdf"
+    )
+
+
 async def test_delete_file_admin_only(
     hass: HomeAssistant,
     setup_entry: MockConfigEntry,

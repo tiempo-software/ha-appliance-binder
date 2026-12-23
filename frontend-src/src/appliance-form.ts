@@ -8,6 +8,7 @@ type Field = keyof ApplianceFields;
 
 const TEXT_MAX = 200;
 const NOTES_MAX = 5000;
+const WEBSITE_MAX = 2000;
 
 const emptyFields = (): ApplianceFields => ({
   name: "",
@@ -22,6 +23,7 @@ const emptyFields = (): ApplianceFields => ({
   retailer: "",
   warranty_months: "",
   warranty_end: "",
+  website: "",
   notes: "",
 });
 
@@ -38,6 +40,7 @@ const fieldsFrom = (a: Appliance): ApplianceFields => ({
   retailer: a.retailer ?? "",
   warranty_months: a.warranty_months === null ? "" : String(a.warranty_months),
   warranty_end: a.warranty_end_explicit ?? "",
+  website: a.website ?? "",
   notes: a.notes ?? "",
 });
 
@@ -300,6 +303,7 @@ export class ApplianceForm extends LitElement {
       retailer: f.retailer,
       warranty_months: f.warranty_months === "" ? null : Math.round(Number(f.warranty_months)),
       warranty_end: f.warranty_end || null,
+      website: f.website,
       notes: f.notes,
     };
     try {
@@ -363,6 +367,7 @@ export class ApplianceForm extends LitElement {
         ${this._input("retailer", "Retailer")}
         ${this._input("warranty_months", "Warranty length (months)", { type: "number", step: "1", min: "0", hint: "Counted from the purchase date." })}
         ${this._input("warranty_end", "Warranty end date", { type: "date", hint: "Overrides the warranty length." })}
+        ${this._input("website", "Website", { wide: true, max: WEBSITE_MAX, hint: "The maker's page for this appliance or its support page." })}
         <label class="wide">
           Notes
           <textarea name="notes" maxlength=${NOTES_MAX} .value=${this._fields.notes} @input=${(e: Event) => this._set("notes", (e.target as HTMLTextAreaElement).value)}></textarea>

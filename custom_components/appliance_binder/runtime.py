@@ -305,6 +305,33 @@ class BinderRuntime:
         )
         return stored
 
+    async def async_update_file(
+        self,
+        hass: HomeAssistant,
+        file_id: str,
+        *,
+        name: str = _UNSET,
+        document_type: str | None = _UNSET,
+    ) -> StoredFile | None:
+        """Rename a file or change a document's type. The file on disk is untouched.
+
+        The stored name is what the panel shows and what a download is
+        called; the file itself keeps its generated name. A photo has no
+        document type, so one given for it is dropped.
+        """
+        stored = self.store.get(file_id)
+        if stored is None:
+            return None
+        if name is not _UNSET:
+            stored.original_name = name.strip()[:255]
+        if document_type is not _UNSET and stored.kind == "document":
+            stored.document_type = document_type
+        await self.store.async_add(stored)
+        self.refresh()
+        self.notify(hass, stored.appliance_id)
+        _LOGGER.debug("File %s is now named %r", file_id, stored.original_name)
+        return stored
+
     async def async_remove_orphans(self, hass: HomeAssistant) -> None:
         """Delete files whose appliance no longer exists.
 
@@ -546,6 +573,7 @@ class BinderRuntime:
             "warranty_days_left": appliance.warranty_days_left(),
             "under_warranty": appliance.under_warranty(),
             "notes": appliance.notes,
+            "website": appliance.website,
             "files": [f.as_dict() for f in appliance.files],
             "tasks": [serialize_task(t) for t in appliance.tasks],
         }

@@ -9,14 +9,15 @@ import {
   signExport,
   signFile,
   subscribeUpdates,
+  updateFile,
   uploadFile,
 } from "./api";
 import "./appliance-form";
-import { formatBytes } from "./format";
+import { formatBytes, nextTaskLine } from "./format";
 import { DOCUMENT_TYPES } from "./labels";
 import "./maintenance";
 import "./pdf-viewer";
-import type { Appliance, BinderConfig, HomeAssistant, MaintenanceTask, PanelInfo, Route, StorageUsage, StoredFile } from "./types";
+import type { Appliance, BinderConfig, FileFields, HomeAssistant, MaintenanceTask, PanelInfo, Route, StorageUsage, StoredFile } from "./types";
 
 // Re-sign a URL this long before it expires, and check this often.
 const SIGNED_URL_MARGIN_MS = 60_000;
@@ -36,6 +37,14 @@ interface Confirmation {
   label?: string;
 }
 
+// The rename dialog's working copy.
+interface FileEdit {
+  file: StoredFile;
+  name: string;
+  documentType: string;
+  error: string;
+}
+
 const formatDate = (iso: string | null, language: string) =>
   iso ? new Date(`${iso}T00:00:00`).toLocaleDateString(language, { year: "numeric", month: "short", day: "numeric" }) : "";
 
@@ -48,6 +57,35 @@ function warrantyText(a: Appliance): string {
   if (a.warranty_days_left < 0) return `Warranty ended ${Math.abs(a.warranty_days_left)} days ago`;
   if (a.warranty_days_left === 0) return "Warranty ends today";
   return `Warranty ends in ${a.warranty_days_left} days`;
+}
+
+const warrantyEndingSoon = (a: Appliance): boolean =>
+  a.warranty_days_left !== null && a.warranty_days_left >= 0 && a.warranty_days_left <= 30;
+
+/**
+ * The line under an appliance's name in the list. What needs attention comes
+ * first: a task that is due, then a warranty about to end; otherwise the next
+ * task, muted. Nothing when there is nothing to say.
+ */
+function listLine(a: Appliance): { text: string; due: boolean } | null {
+  const next = nextTaskLine(a);
+  if (next?.due) return next;
+  if (warrantyEndingSoon(a)) return { text: warrantyText(a), due: true };
+  return next;
+}
+
+/** A website only if it is an http(s) address the browser can parse; shown without the scheme. */
+function websiteLink(value: string | null): { href: string; label: string } | null {
+  if (!value) return null;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  const label = `${url.host}${url.pathname}${url.search}`.replace(/\/$/, "");
+  return { href: url.href, label };
 }
 
 export class ApplianceBinderPanel extends LitElement {
@@ -69,6 +107,7 @@ export class ApplianceBinderPanel extends LitElement {
   // undefined: form closed. null: adding. An appliance: editing it.
   @state() private _editing: Appliance | null | undefined = undefined;
   @state() private _confirm: Confirmation | null = null;
+  @state() private _fileEdit: FileEdit | null = null;
   private _retryTimer = 0;
 
   private _unsubscribe?: Promise<() => void>;
@@ -130,7 +169,9 @@ export class ApplianceBinderPanel extends LitElement {
     }
     nav button {
       display: flex;
-      justify-content: space-between;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 2px;
       width: 100%;
       text-align: left;
       font: inherit;
@@ -147,9 +188,20 @@ export class ApplianceBinderPanel extends LitElement {
       background: var(--secondary-background-color);
       font-weight: 500;
     }
-    nav .due {
-      color: var(--warning-color, #c77700);
+    nav .sub {
       font-size: 12px;
+      font-weight: 400;
+      color: var(--secondary-text-color);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    nav .sub.due {
+      color: var(--warning-color, #c77700);
+    }
+    /* On a phone the list is the whole screen; only what needs attention gets a second line. */
+    :host([narrow]) nav .sub:not(.due) {
+      display: none;
     }
     nav .tools {
       display: flex;
@@ -248,6 +300,33 @@ export class ApplianceBinderPanel extends LitElement {
       background: var(--error-color);
       color: white;
     }
+    .dialog button.primary {
+      background: var(--primary-color);
+      color: var(--text-primary-color, white);
+    }
+    .dialog label {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-top: 12px;
+      font-size: 13px;
+      color: var(--secondary-text-color);
+    }
+    .dialog input, .dialog select {
+      font: inherit;
+      font-size: 15px;
+      color: var(--primary-text-color);
+      background: var(--primary-background-color);
+      border: 1px solid var(--divider-color);
+      border-radius: 4px;
+      padding: 8px 10px;
+      min-width: 0;
+      box-sizing: border-box;
+    }
+    .dialog input:focus, .dialog select:focus {
+      outline: 2px solid var(--primary-color);
+      outline-offset: -1px;
+    }
     main {
       flex: 1;
       overflow: auto;
@@ -288,6 +367,11 @@ export class ApplianceBinderPanel extends LitElement {
     }
     dd {
       margin: 0;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    dd a {
+      color: var(--primary-color);
     }
     section {
       margin-bottom: 28px;
@@ -585,6 +669,41 @@ export class ApplianceBinderPanel extends LitElement {
     };
   }
 
+  private async _editFile(file: StoredFile): Promise<void> {
+    this._fileEdit = { file, name: file.original_name, documentType: file.document_type ?? "other", error: "" };
+    await this.updateComplete;
+    this.renderRoot.querySelector<HTMLInputElement>("input[name=file-name]")?.select();
+  }
+
+  private async _saveFile(event: Event): Promise<void> {
+    event.preventDefault();
+    const edit = this._fileEdit;
+    if (!edit || this._busy) return;
+    const name = edit.name.trim();
+    if (!name) {
+      this._fileEdit = { ...edit, error: "Enter a name." };
+      return;
+    }
+    const fields: FileFields = {};
+    if (name !== edit.file.original_name) fields.name = name;
+    if (edit.file.kind === "document" && edit.documentType !== (edit.file.document_type ?? "other")) fields.document_type = edit.documentType;
+    if (!Object.keys(fields).length) {
+      this._fileEdit = null;
+      return;
+    }
+    this._busy = "Saving…";
+    try {
+      const updated = await updateFile(this.hass, edit.file.file_id, fields);
+      if (this._viewer?.file.file_id === updated.file_id) this._viewer = { ...this._viewer, file: updated };
+      this._fileEdit = null;
+      await this._refresh();
+    } catch (err) {
+      this._fileEdit = { ...edit, error: errorText(err) };
+    } finally {
+      this._busy = "";
+    }
+  }
+
   private _removeTask(task: MaintenanceTask, remove: () => Promise<unknown>): void {
     this._confirm = {
       title: `Remove "${task.name}"?`,
@@ -707,7 +826,37 @@ export class ApplianceBinderPanel extends LitElement {
           ></ab-appliance-form>`
         : nothing}
       ${this._confirm ? this._renderConfirm(this._confirm) : nothing}
+      ${this._fileEdit ? this._renderFileEdit(this._fileEdit) : nothing}
     `;
+  }
+
+  private _renderFileEdit(edit: FileEdit) {
+    const close = () => { if (!this._busy) this._fileEdit = null; };
+    return html`<div class="dialog-scrim" @click=${(e: Event) => { if (e.target === e.currentTarget) close(); }}>
+      <form class="dialog" role="dialog" aria-labelledby="file-edit-title" @submit=${this._saveFile}
+        @keydown=${(e: KeyboardEvent) => { if (e.key === "Escape") close(); }}>
+        <h2 id="file-edit-title">${edit.file.kind === "photo" ? "Rename photo" : "Rename document"}</h2>
+        ${edit.error ? html`<div class="note error" role="alert">${edit.error}</div>` : nothing}
+        <label>
+          Name
+          <input name="file-name" maxlength="255" autocomplete="off" .value=${edit.name}
+            @input=${(e: Event) => { this._fileEdit = { ...edit, name: (e.target as HTMLInputElement).value, error: "" }; }} />
+        </label>
+        ${edit.file.kind === "document"
+          ? html`<label>
+              Type
+              <select .value=${edit.documentType} @change=${(e: Event) => { this._fileEdit = { ...edit, documentType: (e.target as HTMLSelectElement).value }; }}>
+                ${Object.entries(DOCUMENT_TYPES).map(([k, v]) => html`<option value=${k} ?selected=${k === edit.documentType}>${v}</option>`)}
+              </select>
+            </label>`
+          : nothing}
+        ${this._busy ? html`<div class="note" style="margin-top: 12px">${this._busy}</div>` : nothing}
+        <div class="buttons">
+          <button type="button" @click=${close} ?disabled=${!!this._busy}>Cancel</button>
+          <button type="submit" class="primary" ?disabled=${!!this._busy}>Save</button>
+        </div>
+      </form>
+    </div>`;
   }
 
   private _renderConfirm(c: Confirmation) {
@@ -784,11 +933,10 @@ export class ApplianceBinderPanel extends LitElement {
               (a) => html`
                 <button aria-current=${a.appliance_id === this._selectedId} @click=${() => this._select(a.appliance_id)}>
                   <span>${a.name}</span>
-                  ${a.tasks.some((t) => t.is_due)
-                    ? html`<span class="due">Maintenance due</span>`
-                    : a.warranty_days_left !== null && a.warranty_days_left >= 0 && a.warranty_days_left <= 30
-                      ? html`<span class="due">Warranty ending</span>`
-                      : nothing}
+                  ${(() => {
+                    const line = listLine(a);
+                    return line ? html`<span class="sub ${line.due ? "due" : ""}">${line.text}</span>` : nothing;
+                  })()}
                 </button>
               `,
             )}
@@ -811,7 +959,7 @@ export class ApplianceBinderPanel extends LitElement {
     return html`<main>
       ${this.narrow ? html`<button class="back" @click=${() => this._select(null)}>All appliances</button>` : nothing}
       ${this._error ? html`<div class="note error">${this._error}</div>` : nothing}
-      ${this._busy && !this._confirm ? html`<div class="note">${this._busy}</div>` : nothing}
+      ${this._busy && !this._confirm && !this._fileEdit ? html`<div class="note">${this._busy}</div>` : nothing}
       <div class="title">
         <h1>${a.name}</h1>
         ${canWrite
@@ -833,6 +981,12 @@ export class ApplianceBinderPanel extends LitElement {
         ${a.warranty_end
           ? html`<dt>Warranty</dt><dd>${formatDate(a.warranty_end, lang)}. ${warrantyText(a)}</dd>`
           : nothing}
+        ${(() => {
+          const site = websiteLink(a.website);
+          return site
+            ? html`<dt>Website</dt><dd><a href=${site.href} target="_blank" rel="noopener noreferrer">${site.label}</a></dd>`
+            : nothing;
+        })()}
         ${a.files.length
           ? html`<dt>Storage</dt><dd>${formatBytes(a.files.reduce((sum, f) => sum + f.size, 0))} in ${a.files.length} ${a.files.length === 1 ? "file" : "files"}</dd>`
           : nothing}
@@ -875,6 +1029,7 @@ export class ApplianceBinderPanel extends LitElement {
                   <span class="meta">${DOCUMENT_TYPES[f.document_type ?? "other"]} · ${formatBytes(f.size)}</span>
                   <button class="quiet" @click=${() => this._open(f)}>Open</button>
                   <button class="quiet" @click=${() => this._download(f)}>Download</button>
+                  ${canWrite ? html`<button class="quiet" @click=${() => this._editFile(f)}>Rename</button>` : nothing}
                   ${canWrite ? html`<button class="quiet danger" @click=${() => this._delete(f)}>Delete</button>` : nothing}
                 </div>
               `,
@@ -924,10 +1079,12 @@ export class ApplianceBinderPanel extends LitElement {
         ></ab-pdf-viewer>
       </div>`;
     }
+    const canWrite = this._config?.can_write ?? false;
     return html`<div class="overlay image">
       <div class="bar">
         <button @click=${() => { this._viewer = null; }}>Close</button>
         <span>${viewer.file.original_name}</span>
+        ${canWrite ? html`<button @click=${() => this._editFile(viewer.file)}>Rename</button>` : nothing}
         <a href=${viewer.downloadUrl} download=${viewer.file.original_name}>Download</a>
       </div>
       <img src=${viewer.url} alt=${viewer.file.original_name} />

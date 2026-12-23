@@ -25,6 +25,7 @@ from .const import (
     CONF_SERIAL_NUMBER,
     CONF_WARRANTY_END,
     CONF_WARRANTY_MONTHS,
+    CONF_WEBSITE,
 )
 
 
@@ -167,6 +168,7 @@ class Appliance:
     warranty_months: int | None = None
     warranty_end_explicit: date | None = None
     notes: str | None = None
+    website: str | None = None
     files: list[StoredFile] = field(default_factory=list)
     tasks: list[MaintenanceTask] = field(default_factory=list)
 
@@ -189,6 +191,7 @@ class Appliance:
             warranty_months=data.get(CONF_WARRANTY_MONTHS),
             warranty_end_explicit=_opt_date(data.get(CONF_WARRANTY_END)),
             notes=_opt_str(data.get(CONF_NOTES)),
+            website=_opt_str(data.get(CONF_WEBSITE)),
         )
 
     @property

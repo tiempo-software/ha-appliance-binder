@@ -49,6 +49,9 @@
     "calendar": {
       "maintenance": {
         "default": "mdi:calendar-check"
+      },
+      "warranties": {
+        "default": "mdi:calendar-blank-outline"
       }
     }
   },

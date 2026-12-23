@@ -56,6 +56,7 @@ export interface Appliance {
   under_warranty: boolean | null;
   warranty_end_explicit: string | null;
   notes: string | null;
+  website: string | null;
   files: StoredFile[];
   tasks: MaintenanceTask[];
 }
@@ -123,6 +124,7 @@ export interface ApplianceFields {
   retailer: string;
   warranty_months: string;
   warranty_end: string;
+  website: string;
   notes: string;
 }
 
@@ -140,5 +142,12 @@ export interface AppliancePayload {
   retailer: string;
   warranty_months: number | null;
   warranty_end: string | null;
+  website: string;
   notes: string;
+}
+
+// What can be changed about a stored file after upload.
+export interface FileFields {
+  name?: string;
+  document_type?: string;
 }

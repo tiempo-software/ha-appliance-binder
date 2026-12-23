@@ -24,6 +24,7 @@ from custom_components.appliance_binder.const import (
     CONF_SERIAL_NUMBER,
     CONF_WARRANTY_END,
     CONF_WARRANTY_MONTHS,
+    CONF_WEBSITE,
     DOMAIN,
     OPT_ADMIN_ONLY_WRITES,
     OPT_STORAGE_DIR,
@@ -169,6 +170,30 @@ async def test_add_appliance_date_validation(
     await hass.async_block_till_done()
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {CONF_WARRANTY_END: "warranty_end_before_purchase"}
+
+
+async def test_add_appliance_website_validation(
+    hass: HomeAssistant, setup_entry: MockConfigEntry
+) -> None:
+    result = await hass.config_entries.subentries.async_init(
+        (setup_entry.entry_id, SUBENTRY_TYPE_APPLIANCE),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        {CONF_NAME: "Dryer", CONF_CATEGORY: "dryer", CONF_WEBSITE: "javascript:x"},
+    )
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_WEBSITE: "invalid_website"}
+
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        {CONF_NAME: "Dryer", CONF_CATEGORY: "dryer", CONF_WEBSITE: "example.com"},
+    )
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_WEBSITE] == "https://example.com"
 
 
 async def test_add_appliance_entry_not_loaded(

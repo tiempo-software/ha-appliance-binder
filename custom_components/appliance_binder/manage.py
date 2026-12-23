@@ -21,7 +21,7 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.util import dt as dt_util, ulid as ulid_util
 import probatio
 
-from .config_flow import clean_appliance_input, validate_dates
+from .config_flow import clean_appliance_input, validate_input
 from .const import (
     CATEGORIES,
     CONF_APPLIANCE_ID,
@@ -38,7 +38,9 @@ from .const import (
     CONF_SERIAL_NUMBER,
     CONF_WARRANTY_END,
     CONF_WARRANTY_MONTHS,
+    CONF_WEBSITE,
     SUBENTRY_TYPE_APPLIANCE,
+    WEBSITE_MAX_LENGTH,
 )
 from .devices import async_apply_appliance_changes
 from .runtime import BinderRuntime
@@ -72,6 +74,7 @@ FIELD_SCHEMA: dict[Any, Any] = {
         None, probatio.All(int, probatio.Range(min=0, max=240))
     ),
     probatio.Optional(CONF_WARRANTY_END): _text(_SHORT_TEXT),
+    probatio.Optional(CONF_WEBSITE): _text(WEBSITE_MAX_LENGTH),
     probatio.Optional(CONF_NOTES): _text(_NOTES_TEXT),
 }
 
@@ -85,6 +88,7 @@ MESSAGES = {
         "The warranty end date is before the purchase date."
     ),
     "unknown_area": "That area does not exist.",
+    "invalid_website": "Enter a web address, for example https://www.example.com.",
 }
 
 
@@ -118,7 +122,7 @@ def prepare_appliance_data(
             raise ApplianceInputError(key, "invalid_date")
     if CONF_AREA in data and ar.async_get(hass).async_get_area(data[CONF_AREA]) is None:
         raise ApplianceInputError(CONF_AREA, "unknown_area")
-    if errors := validate_dates(data):
+    if errors := validate_input(data):
         field, code = next(iter(errors.items()))
         raise ApplianceInputError(field, code)
     return data

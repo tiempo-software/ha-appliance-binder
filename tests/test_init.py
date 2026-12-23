@@ -1,6 +1,6 @@
 """Setup, devices, entities, removal."""
 
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from freezegun.api import FrozenDateTimeFactory
@@ -32,11 +32,14 @@ from custom_components.appliance_binder import files as fs
 from custom_components.appliance_binder.const import (
     CONF_AREA,
     CONF_PURCHASE_DATE,
+    CONF_RETAILER,
+    CONF_WARRANTY_END,
     DOMAIN,
     OPT_ADMIN_ONLY_WRITES,
     OPT_STORAGE_DIR,
     STORAGE_SUBDIR,
 )
+from custom_components.appliance_binder.devices import async_apply_appliance_changes
 
 from .conftest import DISHWASHER_ID, FURNACE_ID, MINIMAL_PDF, get_device
 
@@ -125,6 +128,65 @@ async def test_warranty_states(
     assert hass.states.get("sensor.dishwasher_warranty_days_left").state == "-8"
     assert hass.states.get("binary_sensor.dishwasher_under_warranty").state == STATE_OFF
     assert hass.states.get(soon).state == "0"
+
+
+async def test_warranty_calendar(
+    hass: HomeAssistant, config_entry: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to("2026-02-20 12:00:00+00:00")
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    cal = "calendar.appliance_binder_warranties"
+
+    # The dishwasher's warranty (24 months from 2024-03-12) is the next event.
+    state = hass.states.get(cal)
+    assert state.state == STATE_OFF
+    assert state.attributes["message"] == "Dishwasher: warranty ends"
+    assert state.attributes["start_time"] == "2026-03-12 00:00:00"
+    assert state.attributes["all_day"] is True
+    assert state.attributes["location"] == f"/appliance-binder/{DISHWASHER_ID}"
+    assert state.attributes["description"] == (
+        "Purchased 2024-03-12. 24 months of warranty."
+    )
+
+    # On the day itself the calendar is on; afterwards there is nothing ahead,
+    # but the past end still comes back from a range query.
+    freezer.move_to("2026-03-12 12:00:00+00:00")
+    async_fire_time_changed(hass, dt_util.utcnow())
+    await hass.async_block_till_done()
+    assert hass.states.get(cal).state == STATE_ON
+    freezer.move_to("2026-03-20 12:00:00+00:00")
+    async_fire_time_changed(hass, dt_util.utcnow())
+    await hass.async_block_till_done()
+    assert hass.states.get(cal).state == STATE_OFF
+    assert "message" not in hass.states.get(cal).attributes
+    calendar = hass.data["entity_components"]["calendar"].get_entity(cal)
+    events = await calendar.async_get_events(
+        hass, dt_util.now() - timedelta(days=30), dt_util.now()
+    )
+    assert [(e.start.isoformat(), e.summary) for e in events] == [
+        ("2026-03-12", "Dishwasher: warranty ends")
+    ]
+
+    # Giving the furnace an explicit end date puts it on the calendar at once.
+    runtime = config_entry.runtime_data
+    subentry = runtime.subentry_for(FURNACE_ID)
+    hass.config_entries.async_update_subentry(
+        config_entry,
+        subentry,
+        data={
+            **subentry.data,
+            CONF_PURCHASE_DATE: "2025-06-01",
+            CONF_RETAILER: "Home Depot",
+            CONF_WARRANTY_END: "2027-06-01",
+        },
+    )
+    await async_apply_appliance_changes(hass, config_entry, runtime)
+    await hass.async_block_till_done()
+    state = hass.states.get(cal)
+    assert state.attributes["message"] == "Furnace: warranty ends"
+    assert state.attributes["start_time"] == "2027-06-01 00:00:00"
+    assert state.attributes["description"] == "Purchased 2025-06-01 from Home Depot."
 
 
 async def test_area_suggested_from_form(

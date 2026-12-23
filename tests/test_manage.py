@@ -94,6 +94,63 @@ async def test_create_appliance(
     assert [a["name"] for a in msg["result"]] == ["Dishwasher", "Furnace", "Range"]
 
 
+async def test_website(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    ws = await hass_ws_client(hass)
+    # An address typed without a scheme gets https.
+    msg = await _call(
+        ws,
+        {
+            "type": "appliance_binder/appliances/create",
+            "name": "Kettle",
+            "website": " www.example.com/kettle ",
+        },
+    )
+    assert msg["success"], msg
+    appliance = setup_entry.runtime_data.appliance(msg["result"]["appliance_id"])
+    assert appliance.website == "https://www.example.com/kettle"
+
+    msg = await _call(ws, {"type": "appliance_binder/appliances"})
+    kettle = next(a for a in msg["result"] if a["name"] == "Kettle")
+    assert kettle["website"] == "https://www.example.com/kettle"
+
+    # Anything but http(s) with a host is refused, scripts included.
+    for website in (
+        "javascript:alert(1)",
+        "ftp://example.com/manual.pdf",
+        "https://",
+        "https://exa mple.com",
+        "not a url",
+    ):
+        msg = await _call(
+            ws,
+            {
+                "type": "appliance_binder/appliances/create",
+                "name": "Toaster",
+                "website": website,
+            },
+        )
+        assert not msg["success"], website
+        assert msg["error"]["code"] == "invalid_input"
+        assert msg["error"]["message"].startswith("Enter a web address")
+
+    # Clearing it on edit removes it.
+    msg = await _call(
+        ws,
+        {
+            "type": "appliance_binder/appliances/update",
+            "appliance_id": appliance.appliance_id,
+            "name": "Kettle",
+            "website": "",
+        },
+    )
+    assert msg["success"], msg
+    assert setup_entry.runtime_data.appliance(appliance.appliance_id).website is None
+
+
 async def test_create_validation(
     hass: HomeAssistant,
     setup_entry: MockConfigEntry,

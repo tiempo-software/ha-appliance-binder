@@ -1,4 +1,8 @@
-"""Calendar: every maintenance task's due dates, on the binder's service device."""
+"""Calendars on the binder's service device: maintenance due dates and warranty ends.
+
+They are separate entities so a dashboard calendar can show one without the
+other.
+"""
 
 from __future__ import annotations
 
@@ -26,8 +30,9 @@ async def async_setup_entry(
     entry: ApplianceBinderConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up the maintenance calendar."""
-    async_add_entities([MaintenanceCalendar(entry.runtime_data)])
+    """Set up the maintenance and warranty calendars."""
+    runtime = entry.runtime_data
+    async_add_entities([MaintenanceCalendar(runtime), WarrantyCalendar(runtime)])
 
 
 def occurrences(task: MaintenanceTask, today: date) -> list[date]:
@@ -103,5 +108,64 @@ class MaintenanceCalendar(BinderEntity, CalendarEntity):
                         break
                     if day >= first:
                         events.append(event_for(appliance, task, day))
+        events.sort(key=lambda e: (e.start, e.summary))
+        return events
+
+
+def warranty_event(appliance: Appliance, end: date) -> CalendarEvent:
+    """Build the all-day event for the day an appliance's warranty ends."""
+    details = []
+    if appliance.purchase_date is not None:
+        bought = f"Purchased {appliance.purchase_date.isoformat()}"
+        if appliance.retailer:
+            bought += f" from {appliance.retailer}"
+        details.append(f"{bought}.")
+    if appliance.warranty_end_explicit is None and appliance.warranty_months:
+        details.append(f"{appliance.warranty_months} months of warranty.")
+    return CalendarEvent(
+        start=end,
+        end=end + timedelta(days=1),
+        summary=f"{appliance.name}: warranty ends",
+        description=" ".join(details) or None,
+        location=f"/{PANEL_URL_PATH}/{appliance.appliance_id}",
+        uid=f"{appliance.appliance_id}-warranty",
+    )
+
+
+class WarrantyCalendar(BinderEntity, CalendarEntity):
+    """The day each appliance's warranty ends. Past ends stay in range queries."""
+
+    _refresh_at_midnight = True
+
+    def __init__(self, runtime: BinderRuntime) -> None:
+        """Initialise."""
+        super().__init__(runtime, "warranties")
+
+    @property
+    def event(self) -> CalendarEvent | None:
+        """The soonest warranty end that has not passed."""
+        today = dt_util.now().date()
+        best: tuple[date, Appliance] | None = None
+        for appliance in self._runtime.appliances.values():
+            end = appliance.warranty_end
+            if end is None or end < today:
+                continue
+            if best is None or end < best[0]:
+                best = (end, appliance)
+        if best is None:
+            return None
+        return warranty_event(best[1], best[0])
+
+    async def async_get_events(
+        self, hass: HomeAssistant, start_date: datetime, end_date: datetime
+    ) -> list[CalendarEvent]:
+        """Warranty ends within a range, past ones included."""
+        first = dt_util.as_local(start_date).date()
+        last = dt_util.as_local(end_date).date()
+        events = [
+            warranty_event(appliance, end)
+            for appliance in self._runtime.appliances.values()
+            if (end := appliance.warranty_end) is not None and first <= end < last
+        ]
         events.sort(key=lambda e: (e.start, e.summary))
         return events

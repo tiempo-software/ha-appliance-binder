@@ -46,6 +46,7 @@ Appliances can be added in two places with the same result: **Add appliance** on
 | Purchase date, Purchase price, Retailer | Price is a number in your own currency. |
 | Warranty length | In months from the purchase date. Ignored when an end date is given. |
 | Warranty end date | Overrides the warranty length. Must not be before the purchase date. |
+| Website | The maker's page for the appliance or its support page. Shown as a link on the appliance's page, opening in a new tab. Only `http` and `https` addresses are accepted; `https://` is added when left out. |
 | Notes | Free text, up to 5000 characters. |
 | Manual (PDF), Photo | Optional first files. More can be added later from the appliance's page. |
 
@@ -60,6 +61,7 @@ Open an appliance in the binder to upload, view, download and delete its files.
 - **Documents** are PDFs, labelled as manual, receipt, warranty, service record or other. They open in the built-in viewer.
 - **Photos** are JPEG, PNG or WebP. In the Companion app, **Take picture** opens the camera. Photos are downscaled to 2048 pixels on the long edge and have location and camera data (EXIF) removed before they are stored. The newest photo is the appliance's image entity.
 - **Accepted files** are PDF, JPEG, PNG and WebP, checked by content rather than by name. SVG, HTML and everything else are refused. PDFs can be up to 50 MB and images up to 20 MB or 40 megapixels. iPhone photos arrive as JPEG; iOS converts HEIC when a web page asks for an image.
+- **Rename** a document from its row, where its type (manual, receipt, and so on) can be changed too, or a photo from its viewer. The file itself keeps its generated name on disk; downloads use the new name.
 - **Download** any file from its row, every file of one appliance with **Download all** (a ZIP with an `appliance.json` summary), or the whole binder with **Export binder** at the top of the appliance list (a ZIP with a folder per appliance and a `binder.json` index).
 
 ### Where files are kept
@@ -106,7 +108,7 @@ Every appliance device has:
 | Storage used (sensor) | Space taken by the appliance's files, in megabytes. Off by default. |
 | *Task* done (button) | One per maintenance task. Pressing it logs the task as done today. |
 
-The **Appliance Binder** service device has: **Appliances** (count), **Warranties ending within 30 days** (count), **Maintenance due** (count of due tasks, with their names as an attribute), **Storage used** (megabytes, with file counts, bytes per kind and the disk's free space as attributes) and the **Maintenance** calendar, which holds one all-day event per due date for every task, named "Appliance: Task".
+The **Appliance Binder** service device has: **Appliances** (count), **Warranties ending within 30 days** (count), **Maintenance due** (count of due tasks, with their names as an attribute), **Storage used** (megabytes, with file counts, bytes per kind and the disk's free space as attributes), the **Maintenance** calendar, which holds one all-day event per due date for every task, named "Appliance: Task", and the **Warranties** calendar, with one all-day event on the day each warranty ends, named "Appliance: warranty ends". They are separate so a calendar card can show either without the other.
 
 Nothing is polled. Entities update when something changes in the binder and at midnight, when dates roll over. Storage figures come from the binder's own index of files, not from scanning the disk; the free space is read after each upload and delete.
 

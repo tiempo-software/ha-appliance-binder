@@ -16,6 +16,7 @@ from .const import (
     API_ARCHIVE_PATH,
     API_EXPORT_PATH,
     API_FILES_PATH,
+    DOCUMENT_TYPES,
     DOMAIN,
     SIGNED_URL_LIFETIME,
     SUGGESTED_TASKS,
@@ -180,6 +181,33 @@ async def ws_delete_file(
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Unknown file")
         return
     connection.send_result(msg["id"], {"deleted": stored.file_id})
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/files/update",
+        probatio.Required("file_id"): str,
+        probatio.Optional("name"): probatio.All(str, probatio.Length(min=1, max=255)),
+        probatio.Optional("document_type"): probatio.In(DOCUMENT_TYPES),
+    }
+)
+@websocket_api.async_response
+async def ws_update_file(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Rename a file or change a document's type. Only the fields sent change."""
+    runtime = _writable_runtime_or_error(hass, connection, msg)
+    if runtime is None:
+        return
+    if "name" in msg and not msg["name"].strip():
+        connection.send_error(msg["id"], ERR_INVALID_INPUT, "Enter a name.")
+        return
+    fields = {k: msg[k] for k in ("name", "document_type") if k in msg}
+    stored = await runtime.async_update_file(hass, msg["file_id"], **fields)
+    if stored is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Unknown file")
+        return
+    connection.send_result(msg["id"], stored.as_dict())
 
 
 @websocket_api.websocket_command({probatio.Required("type"): f"{DOMAIN}/export/sign"})
@@ -406,6 +434,7 @@ COMMANDS = (
     ws_sign_archive,
     ws_sign_export,
     ws_delete_file,
+    ws_update_file,
     ws_create_appliance,
     ws_update_appliance,
     ws_delete_appliance,

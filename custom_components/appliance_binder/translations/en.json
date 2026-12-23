@@ -51,6 +51,7 @@
             "retailer": "Retailer",
             "warranty_months": "Warranty length",
             "warranty_end": "Warranty end date",
+            "website": "Website",
             "notes": "Notes",
             "manual_upload": "Manual (PDF)",
             "photo_upload": "Photo"
@@ -59,7 +60,8 @@
             "model": "The model name as printed on the appliance.",
             "model_id": "From the rating plate, if different from the model.",
             "warranty_months": "Counted from the purchase date. Ignored when an end date is given.",
-            "warranty_end": "Overrides the warranty length."
+            "warranty_end": "Overrides the warranty length.",
+            "website": "The maker's page for this appliance or its support page. Opens from the binder in a new tab."
           }
         },
         "reconfigure": {
@@ -77,6 +79,7 @@
             "retailer": "Retailer",
             "warranty_months": "Warranty length",
             "warranty_end": "Warranty end date",
+            "website": "Website",
             "notes": "Notes",
             "manual_upload": "Add a manual (PDF)",
             "photo_upload": "Add a photo"
@@ -86,6 +89,7 @@
             "model_id": "From the rating plate, if different from the model.",
             "warranty_months": "Counted from the purchase date. Ignored when an end date is given.",
             "warranty_end": "Overrides the warranty length.",
+            "website": "The maker's page for this appliance or its support page. Opens from the binder in a new tab.",
             "manual_upload": "Documents already added are kept.",
             "photo_upload": "Photos already added are kept."
           }
@@ -93,6 +97,7 @@
       },
       "error": {
         "warranty_end_before_purchase": "The warranty end date is before the purchase date.",
+        "invalid_website": "Enter a web address, for example https://www.example.com.",
         "unsupported_file_type": "Only PDF, JPEG, PNG and WebP files are accepted.",
         "file_too_large": "The file is too large. PDFs up to 50 MB, images up to 20 MB.",
         "upload_missing": "The upload expired. Choose the file again."
@@ -149,6 +154,9 @@
     "calendar": {
       "maintenance": {
         "name": "Maintenance"
+      },
+      "warranties": {
+        "name": "Warranties"
       }
     }
   },
