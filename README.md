@@ -13,7 +13,9 @@ A Home Assistant integration for appliances that have no network connection. Eac
 - Has a sidebar page for browsing and editing, and a dashboard card that shows one appliance.
 
 ![The Appliance Binder page: appliances grouped by area, as cards with their newest photo, with the binder's storage figures above them](docs/screenshots/appliance-list-light.png#gh-light-mode-only)
+<!-- ha-marketplace:exclude-start -->
 ![The Appliance Binder page: appliances grouped by area, as cards with their newest photo, with the binder's storage figures above them](docs/screenshots/appliance-list-dark.png#gh-dark-mode-only)
+<!-- ha-marketplace:exclude-end -->
 
 ## Requirements
 
@@ -23,17 +25,18 @@ A Home Assistant integration for appliances that have no network connection. Eac
 ## Installation
 
 <!-- ha-marketplace:exclude-start -->
-Until the integration is listed in the Marketplace, add this repository's URL as a custom repository in the Marketplace (or in HACS) with the category **Integration**, then install Appliance Binder from there.
+Until the integration is listed in the Marketplace catalog, open **Settings**, **Marketplace**, choose **Add from link** at the top, and paste `https://github.com/tiempo-software/ha-appliance-binder`. Appliance Binder then appears in the Marketplace.
 <!-- ha-marketplace:exclude-end -->
 
-1. Install Appliance Binder from the Marketplace, then restart Home Assistant.
-2. Go to **Settings**, **Devices & services**, **Add integration**, and search for **Appliance Binder**. There is nothing to configure. Only one binder can be added.
-3. **Appliance Binder** appears in the sidebar. Open it and use **Add appliance**, or add appliances from the integration's page in Settings.
+1. Install Appliance Binder from the Marketplace. When the install finishes it offers to set the binder up; accept. If you skipped that, go to **Settings**, **Devices & services**, **Add integration**, and search for **Appliance Binder**. There is nothing to configure. Only one binder can be added.
+2. **Appliance Binder** appears in the sidebar. Open it and use **Add appliance**, or add appliances from the integration's page in Settings.
 
 The page lists the appliances by area, as cards with their newest photo or as rows; **Cards** and **Rows** at the top switch between them, and the browser remembers the choice. **Search** in the header filters the list by name, manufacturer, model, model number, serial number, area or category. Open an appliance to see its details, documents, photos and maintenance; the arrow in the header goes back to the list.
 
 <img src="docs/screenshots/phone-light.png#gh-light-mode-only" width="320" alt="The appliance list as rows on a phone, with a task that is overdue shown in the warning colour">
+<!-- ha-marketplace:exclude-start -->
 <img src="docs/screenshots/phone-dark.png#gh-dark-mode-only" width="320" alt="The appliance list as rows on a phone, with a task that is overdue shown in the warning colour">
+<!-- ha-marketplace:exclude-end -->
 
 ## Adding an appliance
 
@@ -55,7 +58,9 @@ Appliances can be added in two places with the same result: **Add appliance** on
 **Editing** uses the same form: **Edit** on the appliance's page in the binder, or **Edit appliance** on the integration's page in Settings. Documents and photos are managed on the appliance's page in the binder.
 
 ![An appliance's page: details, notes, maintenance tasks, documents and photos](docs/screenshots/appliance-page-light.png#gh-light-mode-only)
+<!-- ha-marketplace:exclude-start -->
 ![An appliance's page: details, notes, maintenance tasks, documents and photos](docs/screenshots/appliance-page-dark.png#gh-dark-mode-only)
+<!-- ha-marketplace:exclude-end -->
 
 **Deleting** an appliance removes its device, its entities, its maintenance tasks, its files and its notifications at once, whether you delete it in the binder, on the integration's page in Settings or on the device's own page. The binder's delete dialog lists the files and offers to download them first.
 
@@ -70,7 +75,9 @@ Open an appliance in the binder to upload, view, download and delete its files.
 - **Download** any file from its row, every file of one appliance with **Download all** (a ZIP with an `appliance.json` summary), or the whole binder with **Export binder** at the top of the appliance list (a ZIP with a folder per appliance and a `binder.json` index).
 
 ![A manual open in the built-in PDF viewer](docs/screenshots/pdf-viewer-light.png#gh-light-mode-only)
+<!-- ha-marketplace:exclude-start -->
 ![A manual open in the built-in PDF viewer](docs/screenshots/pdf-viewer-dark.png#gh-dark-mode-only)
+<!-- ha-marketplace:exclude-end -->
 
 ### Where files are kept
 
@@ -117,7 +124,9 @@ Every appliance device has:
 | *Task* done (button) | One per maintenance task. Pressing it logs the task as done today. |
 
 ![An appliance's device page in Settings, with its sensors, the task buttons under Controls and the purchase date under Configuration](docs/screenshots/device-page-light.png#gh-light-mode-only)
+<!-- ha-marketplace:exclude-start -->
 ![An appliance's device page in Settings, with its sensors, the task buttons under Controls and the purchase date under Configuration](docs/screenshots/device-page-dark.png#gh-dark-mode-only)
+<!-- ha-marketplace:exclude-end -->
 
 The **Appliance Binder** service device has: **Appliances** (count), **Warranties ending within 30 days** (count), **Maintenance due** (count of due tasks, with their names as an attribute), **Storage used** (megabytes, with file counts, bytes per kind and the disk's free space as attributes), the **Maintenance** calendar, which holds one all-day event per due date for every task, named "Appliance: Task", and the **Warranties** calendar, with one all-day event on the day each warranty ends, named "Appliance: warranty ends". They are separate so a calendar card can show either without the other. Each event's location field holds the path of the appliance's page in the binder; the reminder blueprint uses it to open the appliance from the phone.
 
@@ -146,7 +155,9 @@ show_photo: true
 The appliance ID is in the address of the appliance's page in the binder.
 
 ![Three Appliance Binder cards on a dashboard, next to an entities card with the binder's sensors and a calendar card showing the maintenance calendar](docs/screenshots/dashboard-card-light.png#gh-light-mode-only)
+<!-- ha-marketplace:exclude-start -->
 ![Three Appliance Binder cards on a dashboard, next to an entities card with the binder's sensors and a calendar card showing the maintenance calendar](docs/screenshots/dashboard-card-dark.png#gh-dark-mode-only)
+<!-- ha-marketplace:exclude-end -->
 
 ## Options
 

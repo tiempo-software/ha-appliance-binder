@@ -97,6 +97,7 @@ A permanent destructive control on each image is furniture by the gist's rules. 
 
 - The Companion apps on a phone (camera capture, the reminder blueprint, the Help link opening the browser) and Home Assistant OS specifics.
 - The Marketplace listing: README rendering with the exclude markers and the screenshots (D1), and the HACS action, which only runs on a public repository.
+  Checked later the same day on a real instance, after the repository went public: the exclude markers work, the HACS action passes, and the install needs no restart. The Marketplace showed both images of each light/dark pair, since the GitHub-only fragments mean nothing to it; the dark images are now kept to GitHub with exclude markers. It shows "icon not available" because it looks the icon up in the brands repository, not in the shipped brand folder.
 - The card in the dashboard editor's picker and preview (C3); it was only placed through the dashboard config.
 
 ## The five to fix first
