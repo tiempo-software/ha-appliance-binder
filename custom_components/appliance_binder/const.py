@@ -34,6 +34,7 @@ CONF_PHOTO_UPLOAD: Final = "photo_upload"
 # Options keys.
 OPT_STORAGE_DIR: Final = "storage_dir"
 OPT_ADMIN_ONLY_WRITES: Final = "admin_only_writes"
+OPT_NOTIFY_WHEN_DUE: Final = "notify_when_due"
 
 CATEGORIES: Final = (
     "dishwasher",
@@ -90,4 +91,42 @@ IMAGE_JPEG_QUALITY: Final = 85
 WARRANTY_EXPIRING_SOON_DAYS: Final = 30
 
 SIGNAL_FILES_UPDATED: Final = f"{DOMAIN}_files_updated"
+# Sent with (appliance_id, added task ids, removed task ids) when tasks change.
+SIGNAL_TASKS_UPDATED: Final = f"{DOMAIN}_tasks_updated"
 EVENT_UPDATED: Final = f"{DOMAIN}_updated"
+
+# Maintenance.
+SERVICE_LOG_MAINTENANCE: Final = "log_maintenance"
+SERVICE_ADD_TASK: Final = "add_maintenance_task"
+SERVICE_REMOVE_TASK: Final = "remove_maintenance_task"
+ATTR_TASK: Final = "task"
+ATTR_INTERVAL_DAYS: Final = "interval_days"
+ATTR_DONE_ON: Final = "done_on"
+ATTR_LAST_DONE: Final = "last_done"
+ATTR_NOTE: Final = "note"
+TASK_MAX_INTERVAL_DAYS: Final = 3660
+TASK_HISTORY_LIMIT: Final = 50
+# Care tasks typical for each category, offered in the panel as suggestions.
+# (name, interval in days)
+SUGGESTED_TASKS: Final[dict[str, tuple[tuple[str, int], ...]]] = {
+    "dishwasher": (("Run a cleaning cycle", 30), ("Clean the filter", 30)),
+    "refrigerator": (("Clean condenser coils", 180), ("Replace water filter", 180)),
+    "freezer": (("Defrost and clean", 365),),
+    "oven": (("Run the self-clean cycle", 90),),
+    "range": (("Deep clean burners and grates", 90),),
+    "microwave": (("Clean the grease filter", 90),),
+    "washer": (("Run a drum clean cycle", 30), ("Check inlet hoses", 365)),
+    "dryer": (("Clean the dryer vent duct", 365), ("Clean the lint trap housing", 90)),
+    "furnace": (("Replace filter", 90), ("Annual service", 365)),
+    "air_conditioner": (("Replace or clean filter", 90), ("Annual service", 365)),
+    "heat_pump": (("Replace or clean filter", 90), ("Annual service", 365)),
+    "water_heater": (("Flush the tank", 365), ("Test the pressure relief valve", 365)),
+    "water_softener": (("Refill salt", 60), ("Clean the brine tank", 365)),
+    "garbage_disposal": (("Clean with ice and citrus", 30),),
+    "range_hood": (("Wash grease filters", 60),),
+    "coffee_maker": (("Descale", 90),),
+    "vacuum": (("Replace filter", 180), ("Clean brush roll", 30)),
+    "lawn_mower": (("Change oil", 365), ("Sharpen blade", 365)),
+    "garage_door_opener": (("Lubricate rails and hinges", 180),),
+}
+BLUEPRINT_NAME: Final = "maintenance_due.yaml"

@@ -13,11 +13,13 @@
         "title": "Storage and permissions",
         "data": {
           "storage_dir": "Storage folder",
-          "admin_only_writes": "Only administrators can add, change or delete"
+          "admin_only_writes": "Only administrators can add, change or delete",
+          "notify_when_due": "Show a notification in Home Assistant when maintenance is due"
         },
         "data_description": {
           "storage_dir": "Leave empty to use {default_dir}. To keep files on a NAS, mount it under Network storage as type Media and enter its path here. The folder must exist.",
-          "admin_only_writes": "When off, every logged-in user can add appliances, upload and delete files."
+          "admin_only_writes": "When off, every logged-in user can add appliances, upload and delete files.",
+          "notify_when_due": "One notification per due task, cleared when it is logged. Phone notifications come from the Appliance maintenance reminder blueprint."
         }
       }
     },
@@ -113,6 +115,12 @@
       },
       "warranties_expiring_soon": {
         "name": "Warranties ending within 30 days"
+      },
+      "next_maintenance": {
+        "name": "Next maintenance"
+      },
+      "maintenance_due": {
+        "name": "Maintenance due"
       }
     },
     "binary_sensor": {
@@ -128,6 +136,16 @@
     "image": {
       "photo": {
         "name": "Photo"
+      }
+    },
+    "button": {
+      "log_task": {
+        "name": "{task} done"
+      }
+    },
+    "calendar": {
+      "maintenance": {
+        "name": "Maintenance"
       }
     }
   },
@@ -174,6 +192,81 @@
     },
     "storage_unavailable": {
       "message": "The storage folder {path} is not available. If it is a network share, check that it is mounted."
+    },
+    "not_loaded": {
+      "message": "Appliance Binder is not loaded."
+    },
+    "unknown_device": {
+      "message": "Device {device_id} is not an appliance in the binder."
+    },
+    "unknown_appliance": {
+      "message": "Appliance {appliance_id} is not in the binder."
+    },
+    "unknown_task": {
+      "message": "{appliance} has no task named {task}."
+    },
+    "task_exists": {
+      "message": "{appliance} already has a task named {task}."
+    }
+  },
+  "services": {
+    "log_maintenance": {
+      "name": "Log maintenance",
+      "description": "Records that a maintenance task was done, which moves its next due date forward.",
+      "fields": {
+        "device_id": {
+          "name": "Appliance",
+          "description": "The appliance the task belongs to."
+        },
+        "task": {
+          "name": "Task",
+          "description": "The task's name as shown in the binder."
+        },
+        "done_on": {
+          "name": "Done on",
+          "description": "The date the work was done. Today if left empty."
+        },
+        "note": {
+          "name": "Note",
+          "description": "Kept with the history entry."
+        }
+      }
+    },
+    "add_maintenance_task": {
+      "name": "Add maintenance task",
+      "description": "Adds a recurring task to an appliance.",
+      "fields": {
+        "device_id": {
+          "name": "Appliance",
+          "description": "The appliance to add the task to."
+        },
+        "task": {
+          "name": "Task",
+          "description": "What needs doing, for example Replace filter."
+        },
+        "interval_days": {
+          "name": "Every",
+          "description": "How often, in days."
+        },
+        "last_done": {
+          "name": "Last done",
+          "description": "When it was last done, so the first due date can be worked out."
+        }
+      }
+    },
+    "remove_maintenance_task": {
+      "name": "Remove maintenance task",
+      "description": "Removes a task and its history from an appliance.",
+      "fields": {
+        "device_id": {
+          "name": "Appliance",
+          "description": "The appliance the task belongs to."
+        },
+        "task": {
+          "name": "Task",
+          "description": "The task's name as shown in the binder."
+        }
+      }
     }
   }
 }

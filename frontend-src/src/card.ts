@@ -25,6 +25,16 @@ const warrantyLine = (a: Appliance): string => {
   return `Warranty ends in ${a.warranty_days_left} days`;
 };
 
+const maintenanceLine = (a: Appliance): { text: string; due: boolean } | null => {
+  const dated = a.tasks.filter((t) => t.days_until_due !== null);
+  if (!dated.length) return null;
+  const next = dated.reduce((best, t) => ((t.days_until_due ?? 0) < (best.days_until_due ?? 0) ? t : best));
+  const d = next.days_until_due ?? 0;
+  if (d < 0) return { text: `${next.name} overdue by ${-d} days`, due: true };
+  if (d === 0) return { text: `${next.name} due today`, due: true };
+  return { text: `${next.name} due in ${d} days`, due: false };
+};
+
 const countLine = (a: Appliance): string => {
   const docs = a.files.filter((f) => f.kind === "document").length;
   const photos = a.files.length - docs;
@@ -186,6 +196,7 @@ export class ApplianceBinderCard extends LitElement {
     const model = [a.manufacturer, a.model].filter(Boolean).join(" ") || CATEGORY_LABELS[a.category] || "";
     const warranty = warrantyLine(a);
     const soon = a.warranty_days_left !== null && a.warranty_days_left >= 0 && a.warranty_days_left <= 30;
+    const maintenance = maintenanceLine(a);
     return html`<ha-card @click=${this._open} role="link" tabindex="0" aria-label=${`Open ${a.name} in Appliance Binder`}
       @keydown=${(e: KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); this._open(); } }}>
       <div class="row">
@@ -193,6 +204,7 @@ export class ApplianceBinderCard extends LitElement {
         <div class="text">
           <div class="name">${a.name}</div>
           ${model ? html`<div class="meta">${model}${a.area_name ? ` · ${a.area_name}` : ""}</div>` : nothing}
+          ${maintenance ? html`<div class="meta ${maintenance.due ? "soon" : ""}">${maintenance.text}</div>` : nothing}
           ${warranty ? html`<div class="meta ${soon ? "soon" : ""}">${warranty}</div>` : nothing}
           ${a.files.length ? html`<div class="meta">${countLine(a)}</div>` : nothing}
         </div>

@@ -593,6 +593,20 @@ function Z(e, t, n, r) {
 }
 // src/card.ts
 var lt = "/appliance-binder", ut = 3e5, dt = 6e4, en = (e) => e.warranty_days_left === null ? "" : e.warranty_days_left < 0 ? "Warranty ended" : e.warranty_days_left === 0 ? "Warranty ends today" : `Warranty ends in ${e.warranty_days_left} days`, tn = (e) => {
+	let t = e.tasks.filter((e) => e.days_until_due !== null);
+	if (!t.length) return null;
+	let n = t.reduce((e, t) => (t.days_until_due ?? 0) < (e.days_until_due ?? 0) ? t : e), r = n.days_until_due ?? 0;
+	return r < 0 ? {
+		text: `${n.name} overdue by ${-r} days`,
+		due: !0
+	} : r === 0 ? {
+		text: `${n.name} due today`,
+		due: !0
+	} : {
+		text: `${n.name} due in ${r} days`,
+		due: !1
+	};
+}, nn = (e) => {
 	let t = e.files.filter((e) => e.kind === "document").length, n = e.files.length - t, r = [];
 	return t && r.push(t === 1 ? "1 document" : `${t} documents`), n && r.push(n === 1 ? "1 photo" : `${n} photos`), r.join(", ");
 }, Q = class extends q {
@@ -720,7 +734,7 @@ var lt = "/appliance-binder", ut = 3e5, dt = 6e4, en = (e) => e.warranty_days_le
           ${this._loaded ? this._config.appliance_id ? "This appliance is no longer in the binder." : "Choose an appliance in the card settings." : ""}
         </div>
       </ha-card>`;
-		let t = [e.manufacturer, e.model].filter(Boolean).join(" ") || ct[e.category] || "", n = en(e), r = e.warranty_days_left !== null && e.warranty_days_left >= 0 && e.warranty_days_left <= 30;
+		let t = [e.manufacturer, e.model].filter(Boolean).join(" ") || ct[e.category] || "", n = en(e), r = e.warranty_days_left !== null && e.warranty_days_left >= 0 && e.warranty_days_left <= 30, i = tn(e);
 		return I`<ha-card @click=${this._open} role="link" tabindex="0" aria-label=${`Open ${e.name} in Appliance Binder`}
       @keydown=${(e) => {
 			(e.key === "Enter" || e.key === " ") && (e.preventDefault(), this._open());
@@ -730,8 +744,9 @@ var lt = "/appliance-binder", ut = 3e5, dt = 6e4, en = (e) => e.warranty_days_le
         <div class="text">
           <div class="name">${e.name}</div>
           ${t ? I`<div class="meta">${t}${e.area_name ? ` · ${e.area_name}` : ""}</div>` : R}
+          ${i ? I`<div class="meta ${i.due ? "soon" : ""}">${i.text}</div>` : R}
           ${n ? I`<div class="meta ${r ? "soon" : ""}">${n}</div>` : R}
-          ${e.files.length ? I`<div class="meta">${tn(e)}</div>` : R}
+          ${e.files.length ? I`<div class="meta">${nn(e)}</div>` : R}
         </div>
       </div>
     </ha-card>`;

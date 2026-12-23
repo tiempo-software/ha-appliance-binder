@@ -53,6 +53,7 @@ from .const import (
     CONF_WARRANTY_MONTHS,
     DOMAIN,
     OPT_ADMIN_ONLY_WRITES,
+    OPT_NOTIFY_WHEN_DUE,
     OPT_STORAGE_DIR,
     SUBENTRY_TYPE_APPLIANCE,
 )
@@ -130,6 +131,9 @@ class OptionsFlowHandler(OptionsFlow):
             options[OPT_ADMIN_ONLY_WRITES] = bool(
                 user_input.get(OPT_ADMIN_ONLY_WRITES, False)
             )
+            options[OPT_NOTIFY_WHEN_DUE] = bool(
+                user_input.get(OPT_NOTIFY_WHEN_DUE, True)
+            )
             if not errors:
                 return self.async_create_entry(data=options)
 
@@ -140,11 +144,15 @@ class OptionsFlowHandler(OptionsFlow):
                 probatio.Optional(OPT_ADMIN_ONLY_WRITES, default=False): (
                     BooleanSelector()
                 ),
+                probatio.Optional(OPT_NOTIFY_WHEN_DUE, default=True): (
+                    BooleanSelector()
+                ),
             }
         )
         suggested = {
             OPT_STORAGE_DIR: current.get(OPT_STORAGE_DIR, ""),
             OPT_ADMIN_ONLY_WRITES: current.get(OPT_ADMIN_ONLY_WRITES, False),
+            OPT_NOTIFY_WHEN_DUE: current.get(OPT_NOTIFY_WHEN_DUE, True),
         }
         return self.async_show_form(
             step_id="init",

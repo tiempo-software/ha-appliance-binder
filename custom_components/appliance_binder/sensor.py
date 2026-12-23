@@ -1,8 +1,9 @@
-"""Sensors: warranty dates per appliance, counts for the binder."""
+"""Sensors: warranty and maintenance dates per appliance, counts for the binder."""
 
 from __future__ import annotations
 
 from datetime import date
+from typing import Any
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -10,10 +11,16 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import EntityCategory, UnitOfTime
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
-from .const import SUBENTRY_TYPE_APPLIANCE, WARRANTY_EXPIRING_SOON_DAYS
+from .const import (
+    SIGNAL_TASKS_UPDATED,
+    SUBENTRY_TYPE_APPLIANCE,
+    WARRANTY_EXPIRING_SOON_DAYS,
+)
 from .entity import ApplianceEntity, BinderEntity
 from .models import Appliance
 from .runtime import ApplianceBinderConfigEntry, BinderRuntime
@@ -29,7 +36,11 @@ async def async_setup_entry(
     """Set up sensors."""
     runtime = entry.runtime_data
     async_add_entities(
-        [ApplianceCountSensor(runtime), WarrantiesExpiringSoonSensor(runtime)]
+        [
+            ApplianceCountSensor(runtime),
+            WarrantiesExpiringSoonSensor(runtime),
+            MaintenanceDueSensor(runtime),
+        ]
     )
     for subentry in entry.subentries.values():
         if subentry.subentry_type != SUBENTRY_TYPE_APPLIANCE:
@@ -39,6 +50,7 @@ async def async_setup_entry(
             [
                 WarrantyEndSensor(runtime, appliance),
                 WarrantyDaysLeftSensor(runtime, appliance),
+                NextMaintenanceSensor(runtime, appliance),
             ],
             config_subentry_id=subentry.subentry_id,
         )
@@ -122,3 +134,83 @@ class WarrantiesExpiringSoonSensor(BinderEntity, SensorEntity):
             and 0 <= d <= WARRANTY_EXPIRING_SOON_DAYS
         ]
         return {"appliances": sorted(names)}
+
+
+class _TasksMixin(SensorEntity):
+    """Refresh when tasks change anywhere."""
+
+    async def async_added_to_hass(self) -> None:
+        """Subscribe to task changes."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            async_dispatcher_connect(self.hass, SIGNAL_TASKS_UPDATED, self._on_tasks)
+        )
+
+    @callback
+    def _on_tasks(self, *_: object) -> None:
+        self.async_write_ha_state()
+
+
+class NextMaintenanceSensor(_TasksMixin, ApplianceEntity):
+    """The date the appliance's soonest task is due."""
+
+    _attr_device_class = SensorDeviceClass.DATE
+    _refresh_at_midnight = True
+
+    def __init__(self, runtime: BinderRuntime, appliance: Appliance) -> None:
+        """Initialise."""
+        super().__init__(runtime, appliance, "next_maintenance")
+
+    @property
+    def native_value(self) -> date | None:
+        """Soonest due date, or None when no task has been done yet."""
+        task = self.appliance.next_task()
+        return task.next_due if task else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Which task, and every task's schedule."""
+        today = dt_util.now().date()
+        soonest = self.appliance.next_task(today)
+        return {
+            "task": soonest.name if soonest else None,
+            "tasks": [
+                {
+                    "name": t.name,
+                    "interval_days": t.interval_days,
+                    "last_done": t.last_done,
+                    "next_due": t.next_due.isoformat() if t.next_due else None,
+                }
+                for t in self.appliance.tasks
+            ],
+        }
+
+
+class MaintenanceDueSensor(_TasksMixin, BinderEntity):
+    """How many tasks are due today or overdue, across every appliance."""
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _refresh_at_midnight = True
+
+    def __init__(self, runtime: BinderRuntime) -> None:
+        """Initialise."""
+        super().__init__(runtime, "maintenance_due")
+
+    def _due(self) -> list[str]:
+        today = dt_util.now().date()
+        return sorted(
+            f"{a.name}: {t.name}"
+            for a in self._runtime.appliances.values()
+            for t in a.tasks
+            if t.is_due(today)
+        )
+
+    @property
+    def native_value(self) -> int:
+        """Count of due tasks."""
+        return len(self._due())
+
+    @property
+    def extra_state_attributes(self) -> dict[str, list[str]]:
+        """The due tasks as "Appliance: task"."""
+        return {"tasks": self._due()}

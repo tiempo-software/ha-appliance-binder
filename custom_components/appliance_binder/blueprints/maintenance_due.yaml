@@ -1,0 +1,58 @@
+blueprint:
+  name: Appliance maintenance reminder
+  description: >-
+    Sends a notification to a phone before an appliance maintenance task is
+    due, with a link to the appliance's page in Appliance Binder. Uses the
+    binder's maintenance calendar; Appliance Binder also shows a notification
+    inside Home Assistant on the day a task is due, with no automation needed.
+  domain: automation
+  author: Appliance Binder
+  input:
+    calendar:
+      name: Maintenance calendar
+      description: The calendar Appliance Binder keeps its due dates in.
+      default: calendar.appliance_binder_maintenance
+      selector:
+        entity:
+          filter:
+            integration: appliance_binder
+            domain: calendar
+    notify_device:
+      name: Phone to notify
+      description: The phone must run the Home Assistant Companion app.
+      selector:
+        device:
+          filter:
+            integration: mobile_app
+    lead:
+      name: How far ahead
+      description: >-
+        How long before the due date to send the reminder. Due dates start at
+        midnight, so 6 days and 15 hours sends it at 9:00 in the morning,
+        seven days ahead. Set 0 to be notified on the day at midnight.
+      default:
+        days: -6
+        hours: -15
+        minutes: 0
+        seconds: 0
+      selector:
+        duration:
+          enable_day: true
+          mode: offset
+
+triggers:
+  - trigger: calendar.event_started
+    target:
+      entity_id: !input calendar
+    options:
+      offset: !input lead
+
+actions:
+  - alias: Send the reminder to the phone
+    domain: mobile_app
+    type: notify
+    device_id: !input notify_device
+    title: Maintenance due
+    message: "{{ trigger.calendar_event.summary }}, due {{ trigger.calendar_event.start }}"
+    data:
+      url: "{{ trigger.calendar_event.location }}"

@@ -13,8 +13,9 @@ import {
 } from "./api";
 import "./appliance-form";
 import { DOCUMENT_TYPES } from "./labels";
+import "./maintenance";
 import "./pdf-viewer";
-import type { Appliance, BinderConfig, HomeAssistant, PanelInfo, Route, StoredFile } from "./types";
+import type { Appliance, BinderConfig, HomeAssistant, MaintenanceTask, PanelInfo, Route, StoredFile } from "./types";
 
 // Re-sign a URL this long before it expires, and check this often.
 const SIGNED_URL_MARGIN_MS = 60_000;
@@ -31,6 +32,7 @@ interface Confirmation {
   files: StoredFile[];
   downloadAll: Appliance | null;
   action: () => Promise<void>;
+  label?: string;
 }
 
 const formatBytes = (n: number) =>
@@ -562,6 +564,22 @@ export class ApplianceBinderPanel extends LitElement {
     };
   }
 
+  private _removeTask(task: MaintenanceTask, remove: () => Promise<unknown>): void {
+    this._confirm = {
+      title: `Remove "${task.name}"?`,
+      body: task.history.length
+        ? `The task and the ${task.history.length === 1 ? "date you logged" : `${task.history.length} dates you logged`} are removed.`
+        : "The task is removed from this appliance.",
+      files: [],
+      downloadAll: null,
+      label: "Remove",
+      action: async () => {
+        await remove();
+        await this._refresh();
+      },
+    };
+  }
+
   private _deleteAppliance(a: Appliance): void {
     this._confirm = {
       title: `Delete ${a.name}?`,
@@ -581,7 +599,7 @@ export class ApplianceBinderPanel extends LitElement {
   private async _runConfirmed(): Promise<void> {
     const confirmation = this._confirm;
     if (!confirmation || this._busy) return;
-    this._busy = "Deleting…";
+    this._busy = confirmation.label === "Remove" ? "Removing…" : "Deleting…";
     try {
       await confirmation.action();
       this._confirm = null;
@@ -688,7 +706,7 @@ export class ApplianceBinderPanel extends LitElement {
           ${c.downloadAll ? html`<button @click=${() => this._downloadAll(c.downloadAll!)}>Download all</button>` : nothing}
           <span class="spacer"></span>
           <button @click=${() => { this._confirm = null; }} ?disabled=${!!this._busy}>Cancel</button>
-          <button class="danger" @click=${this._runConfirmed} ?disabled=${!!this._busy}>Delete</button>
+          <button class="danger" @click=${this._runConfirmed} ?disabled=${!!this._busy}>${c.label ?? "Delete"}</button>
         </div>
       </div>
     </div>`;
@@ -726,9 +744,11 @@ export class ApplianceBinderPanel extends LitElement {
               (a) => html`
                 <button aria-current=${a.appliance_id === this._selectedId} @click=${() => this._select(a.appliance_id)}>
                   <span>${a.name}</span>
-                  ${a.warranty_days_left !== null && a.warranty_days_left >= 0 && a.warranty_days_left <= 30
-                    ? html`<span class="due">Warranty ending</span>`
-                    : nothing}
+                  ${a.tasks.some((t) => t.is_due)
+                    ? html`<span class="due">Maintenance due</span>`
+                    : a.warranty_days_left !== null && a.warranty_days_left >= 0 && a.warranty_days_left <= 30
+                      ? html`<span class="due">Warranty ending</span>`
+                      : nothing}
                 </button>
               `,
             )}
@@ -775,6 +795,18 @@ export class ApplianceBinderPanel extends LitElement {
           : nothing}
       </dl>
       ${a.notes ? html`<section><h2>Notes</h2><pre class="notes">${a.notes}</pre></section>` : nothing}
+
+      <section>
+        <ab-maintenance
+          .hass=${this.hass}
+          .appliance=${a}
+          .suggestions=${this._config?.suggested_tasks?.[a.category] ?? []}
+          .canWrite=${canWrite}
+          ?narrow=${this.narrow}
+          @changed=${() => void this._refresh()}
+          @remove-task=${(e: CustomEvent<{ task: MaintenanceTask; remove: () => Promise<unknown> }>) => this._removeTask(e.detail.task, e.detail.remove)}
+        ></ab-maintenance>
+      </section>
 
       <section>
         <h2>

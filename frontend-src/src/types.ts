@@ -57,6 +57,32 @@ export interface Appliance {
   warranty_end_explicit: string | null;
   notes: string | null;
   files: StoredFile[];
+  tasks: MaintenanceTask[];
+}
+
+export interface MaintenanceTask {
+  task_id: string;
+  appliance_id: string;
+  name: string;
+  interval_days: number;
+  last_done: string | null;
+  next_due: string | null;
+  days_until_due: number | null;
+  is_due: boolean;
+  notes: string | null;
+  history: { done_on: string; logged_at: string; note: string | null }[];
+}
+
+export interface SuggestedTask {
+  name: string;
+  interval_days: number;
+}
+
+export interface TaskFields {
+  name: string;
+  interval_days: number;
+  last_done: string | null;
+  notes: string | null;
 }
 
 export interface Area {
@@ -69,6 +95,7 @@ export interface BinderConfig {
   is_default_root: boolean;
   entry_id: string;
   areas: Area[];
+  suggested_tasks: Record<string, SuggestedTask[]>;
 }
 
 // The form's working copy: every field as text, "" for unset.

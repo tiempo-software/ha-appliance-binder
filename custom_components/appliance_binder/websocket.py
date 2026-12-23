@@ -7,7 +7,8 @@ from typing import Any
 from homeassistant.components import websocket_api
 from homeassistant.components.http.auth import async_sign_path
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import area_registry as ar
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import area_registry as ar, config_validation as cv
 import probatio
 
 from . import manage
@@ -17,8 +18,10 @@ from .const import (
     API_FILES_PATH,
     DOMAIN,
     SIGNED_URL_LIFETIME,
+    SUGGESTED_TASKS,
+    TASK_MAX_INTERVAL_DAYS,
 )
-from .runtime import BinderRuntime, get_runtime
+from .runtime import BinderRuntime, get_runtime, serialize_task
 
 ERR_NOT_LOADED = "not_loaded"
 ERR_INVALID_INPUT = "invalid_input"
@@ -75,6 +78,10 @@ def ws_config(
             "is_default_root": runtime.is_default_root,
             "entry_id": runtime.entry.entry_id,
             "areas": areas,
+            "suggested_tasks": {
+                category: [{"name": n, "interval_days": d} for n, d in tasks]
+                for category, tasks in SUGGESTED_TASKS.items()
+            },
         },
     )
 
@@ -262,6 +269,135 @@ async def ws_delete_appliance(
     connection.send_result(msg["id"], {"deleted": msg["appliance_id"]})
 
 
+_TASK_NAME = probatio.All(str, probatio.Length(min=1, max=200))
+_INTERVAL = probatio.All(int, probatio.Range(min=1, max=TASK_MAX_INTERVAL_DAYS))
+_OPT_DATE = probatio.Any(None, cv.date)
+_OPT_TEXT = probatio.Any(None, probatio.All(str, probatio.Length(max=2000)))
+
+
+def _send_service_error(
+    connection: websocket_api.ActiveConnection, msg_id: int, err: ServiceValidationError
+) -> None:
+    connection.send_error(
+        msg_id,
+        ERR_INVALID_INPUT,
+        str(err),
+        translation_domain=err.translation_domain,
+        translation_key=err.translation_key,
+        translation_placeholders=err.translation_placeholders,
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/tasks/add",
+        probatio.Required("appliance_id"): str,
+        probatio.Required("name"): _TASK_NAME,
+        probatio.Required("interval_days"): _INTERVAL,
+        probatio.Optional("last_done", default=None): _OPT_DATE,
+        probatio.Optional("notes", default=None): _OPT_TEXT,
+    }
+)
+@websocket_api.async_response
+async def ws_add_task(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Add a maintenance task to an appliance."""
+    runtime = _writable_runtime_or_error(hass, connection, msg)
+    if runtime is None:
+        return
+    try:
+        task = await runtime.async_add_task(
+            hass,
+            msg["appliance_id"],
+            msg["name"],
+            msg["interval_days"],
+            last_done=msg["last_done"],
+            notes=msg["notes"],
+        )
+    except ServiceValidationError as err:
+        _send_service_error(connection, msg["id"], err)
+        return
+    connection.send_result(msg["id"], serialize_task(task))
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/tasks/update",
+        probatio.Required("task_id"): str,
+        probatio.Optional("name"): _TASK_NAME,
+        probatio.Optional("interval_days"): _INTERVAL,
+        probatio.Optional("last_done"): _OPT_DATE,
+        probatio.Optional("notes"): _OPT_TEXT,
+    }
+)
+@websocket_api.async_response
+async def ws_update_task(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Change a task. Only the fields sent are changed."""
+    runtime = _writable_runtime_or_error(hass, connection, msg)
+    if runtime is None:
+        return
+    fields = {
+        k: msg[k] for k in ("name", "interval_days", "last_done", "notes") if k in msg
+    }
+    try:
+        task = await runtime.async_update_task(hass, msg["task_id"], **fields)
+    except ServiceValidationError as err:
+        _send_service_error(connection, msg["id"], err)
+        return
+    connection.send_result(msg["id"], serialize_task(task))
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/tasks/remove",
+        probatio.Required("task_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_remove_task(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Remove a task and its history."""
+    runtime = _writable_runtime_or_error(hass, connection, msg)
+    if runtime is None:
+        return
+    try:
+        await runtime.async_remove_task(hass, msg["task_id"])
+    except ServiceValidationError as err:
+        _send_service_error(connection, msg["id"], err)
+        return
+    connection.send_result(msg["id"], {"removed": msg["task_id"]})
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/tasks/log",
+        probatio.Required("task_id"): str,
+        probatio.Optional("done_on", default=None): _OPT_DATE,
+        probatio.Optional("note", default=None): _OPT_TEXT,
+    }
+)
+@websocket_api.async_response
+async def ws_log_task(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Record a task as done."""
+    runtime = _writable_runtime_or_error(hass, connection, msg)
+    if runtime is None:
+        return
+    try:
+        task = await runtime.async_log_task(
+            hass, msg["task_id"], msg["done_on"], msg["note"]
+        )
+    except ServiceValidationError as err:
+        _send_service_error(connection, msg["id"], err)
+        return
+    connection.send_result(msg["id"], serialize_task(task))
+
+
 COMMANDS = (
     ws_config,
     ws_appliances,
@@ -272,4 +408,8 @@ COMMANDS = (
     ws_create_appliance,
     ws_update_appliance,
     ws_delete_appliance,
+    ws_add_task,
+    ws_update_task,
+    ws_remove_task,
+    ws_log_task,
 )

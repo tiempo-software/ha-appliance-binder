@@ -2,7 +2,7 @@
 
 A Home Assistant integration for the appliances that have no network connection: the dishwasher, the furnace, the water heater, the mixer. Each one becomes a Home Assistant device with its manual, photos, model and serial numbers, purchase date, warranty and maintenance schedule attached.
 
-> **Status:** phases 1 and 2 are built, pass their tests, and have been checked end to end in a live Home Assistant 2026.12.3, panel and card included. Not yet tried in the Companion apps. Not published. The implementation plan and what shipped so far are in [docs/planning/appliance-binder.md](docs/planning/appliance-binder.md).
+> **Status:** phases 1 to 3 are built, pass their tests, and have been checked end to end in a live Home Assistant 2026.12.3, panel, card and maintenance included. Not yet tried in the Companion apps. Not published. The implementation plan and what shipped so far are in [docs/planning/appliance-binder.md](docs/planning/appliance-binder.md).
 
 ## What it does
 
@@ -12,9 +12,9 @@ Documents and photos are stored in your Home Assistant media folder and only ser
 
 PDFs open inside Home Assistant on every platform, including the mobile apps, with page navigation, zoom and text search. Home Assistant has no PDF viewer of its own, so the binder includes one.
 
-Each appliance has entities: purchase date, warranty end date, days of warranty left, under warranty (yes or no), photo, next maintenance due, and a button to log maintenance. There is one maintenance calendar for the whole house.
+Each appliance has entities: purchase date, warranty end date, days of warranty left, under warranty (yes or no), photo, next maintenance, and one button per maintenance task that logs it as done today. The binder itself has a count of appliances, a count of warranties ending within 30 days, a count of maintenance due, and one maintenance calendar for the whole house.
 
-Maintenance tasks are recurring intervals per appliance, such as "replace furnace filter every 90 days". They appear in the calendar, so one automation can notify you about anything due this week with a link to the manual.
+Maintenance tasks are recurring intervals per appliance, such as "replace furnace filter every 90 days", with the date it was last done. Each kind of appliance comes with suggested tasks you can add with one tap. When a task is due, Home Assistant shows a notification with a link to the appliance (an option turns this off). For a reminder on your phone ahead of time, the integration installs the "Appliance maintenance reminder" blueprint under Settings, Automations, Blueprints: pick your phone and how far ahead, and it uses the calendar. Automations and voice assistants can use the `appliance_binder.log_maintenance`, `add_maintenance_task` and `remove_maintenance_task` actions, which take the appliance's device and the task's name.
 
 ## Requirements
 

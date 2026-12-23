@@ -4,17 +4,21 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import date
 import logging
 from pathlib import Path
 import shutil
 from typing import Any
+import uuid
 
 from homeassistant.auth.models import User
 from homeassistant.components.file_upload import process_uploaded_file
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import Context, HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.util import dt as dt_util
 
 from . import files as fs
 from .const import (
@@ -23,12 +27,61 @@ from .const import (
     EVENT_UPDATED,
     OPT_ADMIN_ONLY_WRITES,
     SIGNAL_FILES_UPDATED,
+    SIGNAL_TASKS_UPDATED,
     SUBENTRY_TYPE_APPLIANCE,
+    TASK_HISTORY_LIMIT,
 )
-from .models import Appliance, StoredFile
+from .models import Appliance, MaintenanceTask, StoredFile, utcnow_iso
 from .store import FileStore
 
 _LOGGER = logging.getLogger(__name__)
+
+_UNSET: Any = object()
+
+
+class NotAllowedError(ServiceValidationError):
+    """The user may not change appliances (admin-only option)."""
+
+    def __init__(self) -> None:
+        """Set the translation key."""
+        super().__init__(translation_domain=DOMAIN, translation_key="not_allowed")
+
+
+class UnknownApplianceError(ServiceValidationError):
+    """No appliance with that id."""
+
+    def __init__(self, appliance_id: str) -> None:
+        """Set the translation key."""
+        super().__init__(
+            translation_domain=DOMAIN,
+            translation_key="unknown_appliance",
+            translation_placeholders={"appliance_id": appliance_id},
+        )
+
+
+class UnknownTaskError(ServiceValidationError):
+    """No maintenance task with that id or name."""
+
+    def __init__(self, task: str, appliance: str = "") -> None:
+        """Set the translation key."""
+        super().__init__(
+            translation_domain=DOMAIN,
+            translation_key="unknown_task",
+            translation_placeholders={"task": task, "appliance": appliance},
+        )
+
+
+class TaskExistsError(ServiceValidationError):
+    """The appliance already has a task with that name."""
+
+    def __init__(self, task: str, appliance: str) -> None:
+        """Set the translation key."""
+        super().__init__(
+            translation_domain=DOMAIN,
+            translation_key="task_exists",
+            translation_placeholders={"task": task, "appliance": appliance},
+        )
+
 
 type ApplianceBinderConfigEntry = ConfigEntry[BinderRuntime]
 
@@ -54,6 +107,7 @@ class BinderRuntime:
                 continue
             appliance = Appliance.from_subentry(subentry.subentry_id, subentry.data)
             appliance.files = self.store.files_for(appliance.appliance_id)
+            appliance.tasks = self.store.tasks_for(appliance.appliance_id)
             appliances[appliance.appliance_id] = appliance
         self.appliances = appliances
 
@@ -84,6 +138,22 @@ class BinderRuntime:
         if self.entry.options.get(OPT_ADMIN_ONLY_WRITES, False):
             return user.is_admin
         return True
+
+    async def async_check_context(
+        self, hass: HomeAssistant, context: Context | None
+    ) -> None:
+        """Raise unless the user behind a service call may write.
+
+        Entity and integration services are open to every user by default,
+        so the admin-only option has to be enforced here. A call without a
+        user comes from an automation or script and is allowed.
+        """
+        user_id = context.user_id if context else None
+        if not user_id:
+            return
+        user = await hass.auth.async_get_user(user_id)
+        if not self.can_write(user):
+            raise NotAllowedError
 
     # -- files --------------------------------------------------------------
 
@@ -214,6 +284,146 @@ class BinderRuntime:
         async_dispatcher_send(hass, SIGNAL_FILES_UPDATED, appliance_id)
         hass.bus.async_fire(EVENT_UPDATED, {"appliance_id": appliance_id})
 
+    # -- maintenance --------------------------------------------------------
+
+    def task(self, task_id: str) -> MaintenanceTask:
+        """Return a task or raise UnknownTaskError."""
+        task = self.store.get_task(task_id)
+        if task is None:
+            raise UnknownTaskError(task_id)
+        return task
+
+    def task_by_name(self, appliance_id: str, name: str) -> MaintenanceTask:
+        """Return an appliance's task by name (case-insensitive) or raise."""
+        wanted = name.strip().lower()
+        for task in self.store.tasks_for(appliance_id):
+            if task.name.lower() == wanted:
+                return task
+        raise UnknownTaskError(name, self._name_for(appliance_id))
+
+    async def async_add_task(
+        self,
+        hass: HomeAssistant,
+        appliance_id: str,
+        name: str,
+        interval_days: int,
+        *,
+        last_done: date | None = None,
+        notes: str | None = None,
+    ) -> MaintenanceTask:
+        """Add a recurring task to an appliance."""
+        if self.appliance(appliance_id) is None:
+            raise UnknownApplianceError(appliance_id)
+        name = name.strip()
+        for existing in self.store.tasks_for(appliance_id):
+            if existing.name.lower() == name.lower():
+                raise TaskExistsError(name, self._name_for(appliance_id))
+        task = MaintenanceTask(
+            task_id=uuid.uuid4().hex,
+            appliance_id=appliance_id,
+            name=name,
+            interval_days=interval_days,
+            last_done=last_done.isoformat() if last_done else None,
+            notes=(notes or "").strip() or None,
+        )
+        await self.store.async_put_task(task)
+        self.refresh()
+        self.notify_tasks(hass, appliance_id, added=(task.task_id,))
+        _LOGGER.info(
+            "Added task %r (every %d days) to %s",
+            task.name,
+            interval_days,
+            self._name_for(appliance_id),
+        )
+        return task
+
+    async def async_update_task(
+        self,
+        hass: HomeAssistant,
+        task_id: str,
+        *,
+        name: str = _UNSET,
+        interval_days: int = _UNSET,
+        last_done: date | None = _UNSET,
+        notes: str | None = _UNSET,
+    ) -> MaintenanceTask:
+        """Change a task's details. Omitted arguments keep their value."""
+        task = self.task(task_id)
+        renamed = False
+        if name is not _UNSET and name.strip() != task.name:
+            new_name = name.strip()
+            for other in self.store.tasks_for(task.appliance_id):
+                if other.task_id != task_id and other.name.lower() == new_name.lower():
+                    raise TaskExistsError(new_name, self._name_for(task.appliance_id))
+            task.name = new_name
+            renamed = True
+        if interval_days is not _UNSET:
+            task.interval_days = interval_days
+        if last_done is not _UNSET:
+            task.last_done = last_done.isoformat() if last_done else None
+        if notes is not _UNSET:
+            task.notes = (notes or "").strip() or None
+        await self.store.async_put_task(task)
+        self.refresh()
+        # A renamed task gets a fresh button entity under the new name.
+        changed = (task_id,) if renamed else ()
+        self.notify_tasks(hass, task.appliance_id, added=changed, removed=changed)
+        return task
+
+    async def async_remove_task(self, hass: HomeAssistant, task_id: str) -> None:
+        """Delete a task and its history."""
+        task = await self.store.async_remove_task(task_id)
+        if task is None:
+            raise UnknownTaskError(task_id)
+        self.refresh()
+        self.notify_tasks(hass, task.appliance_id, removed=(task_id,))
+        _LOGGER.info(
+            "Removed task %r from %s", task.name, self._name_for(task.appliance_id)
+        )
+
+    async def async_log_task(
+        self,
+        hass: HomeAssistant,
+        task_id: str,
+        done_on: date | None = None,
+        note: str | None = None,
+    ) -> MaintenanceTask:
+        """Record that a task was done (today unless a date is given)."""
+        task = self.task(task_id)
+        done_on = done_on or dt_util.now().date()
+        task.last_done = done_on.isoformat()
+        task.history.insert(
+            0,
+            {
+                "done_on": done_on.isoformat(),
+                "logged_at": utcnow_iso(),
+                "note": (note or "").strip() or None,
+            },
+        )
+        del task.history[TASK_HISTORY_LIMIT:]
+        await self.store.async_put_task(task)
+        self.refresh()
+        self.notify_tasks(hass, task.appliance_id)
+        _LOGGER.info(
+            "Logged %r done on %s for %s",
+            task.name,
+            done_on.isoformat(),
+            self._name_for(task.appliance_id),
+        )
+        return task
+
+    @callback
+    def notify_tasks(
+        self,
+        hass: HomeAssistant,
+        appliance_id: str,
+        added: tuple[str, ...] = (),
+        removed: tuple[str, ...] = (),
+    ) -> None:
+        """Tell entities and the panel that an appliance's tasks changed."""
+        async_dispatcher_send(hass, SIGNAL_TASKS_UPDATED, appliance_id, added, removed)
+        hass.bus.async_fire(EVENT_UPDATED, {"appliance_id": appliance_id})
+
     # -- serialisation for the panel -----------------------------------------
 
     def serialize(self, hass: HomeAssistant, appliance: Appliance) -> dict[str, Any]:
@@ -239,7 +449,24 @@ class BinderRuntime:
             "under_warranty": appliance.under_warranty(),
             "notes": appliance.notes,
             "files": [f.as_dict() for f in appliance.files],
+            "tasks": [serialize_task(t) for t in appliance.tasks],
         }
+
+
+def serialize_task(task: MaintenanceTask) -> dict[str, Any]:
+    """JSON view of a maintenance task for the WebSocket API."""
+    return {
+        "task_id": task.task_id,
+        "appliance_id": task.appliance_id,
+        "name": task.name,
+        "interval_days": task.interval_days,
+        "last_done": task.last_done,
+        "next_due": _iso(task.next_due),
+        "days_until_due": task.days_until_due(),
+        "is_due": task.is_due(),
+        "notes": task.notes,
+        "history": task.history,
+    }
 
 
 def _iso(value: Any) -> str | None:

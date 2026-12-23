@@ -5,7 +5,7 @@ from __future__ import annotations
 import calendar
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field, fields
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Self
 
 from homeassistant.util import dt as dt_util
@@ -62,6 +62,57 @@ class StoredFile:
 
 
 @dataclass(slots=True, kw_only=True)
+class MaintenanceTask:
+    """A recurring care task: do `name` every `interval_days`."""
+
+    task_id: str
+    appliance_id: str
+    name: str
+    interval_days: int
+    last_done: str | None = None  # ISO date
+    notes: str | None = None
+    # Most recent first. Each entry: done_on (ISO date), logged_at (ISO
+    # datetime), note (str or None).
+    history: list[dict[str, Any]] = field(default_factory=list)
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return a JSON-serialisable dictionary."""
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> Self:
+        """Build from a stored dictionary, ignoring keys this version lacks."""
+        known = {f.name for f in fields(cls)}
+        return cls(**{k: v for k, v in data.items() if k in known})
+
+    @property
+    def last_done_date(self) -> date | None:
+        """The last-done date, parsed."""
+        return _opt_date(self.last_done)
+
+    @property
+    def next_due(self) -> date | None:
+        """When the task is next due; None until it has been done once."""
+        last = self.last_done_date
+        if last is None:
+            return None
+        return last + timedelta(days=self.interval_days)
+
+    def days_until_due(self, today: date | None = None) -> int | None:
+        """Calendar days until due, negative once overdue."""
+        due = self.next_due
+        if due is None:
+            return None
+        today = today or dt_util.now().date()
+        return (due - today).days
+
+    def is_due(self, today: date | None = None) -> bool:
+        """Whether the task is due today or overdue."""
+        days = self.days_until_due(today)
+        return days is not None and days <= 0
+
+
+@dataclass(slots=True, kw_only=True)
 class Appliance:
     """A typed view of an appliance subentry."""
 
@@ -81,6 +132,7 @@ class Appliance:
     warranty_end_explicit: date | None = None
     notes: str | None = None
     files: list[StoredFile] = field(default_factory=list)
+    tasks: list[MaintenanceTask] = field(default_factory=list)
 
     @classmethod
     def from_subentry(cls, subentry_id: str, data: Mapping[str, Any]) -> Self:
@@ -126,6 +178,13 @@ class Appliance:
         if days is None:
             return None
         return days >= 0
+
+    def next_task(self, today: date | None = None) -> MaintenanceTask | None:
+        """Return the task due soonest, ignoring tasks never done."""
+        dated = [t for t in self.tasks if t.next_due is not None]
+        if not dated:
+            return None
+        return min(dated, key=lambda t: t.next_due or date.max)
 
     @property
     def documents(self) -> list[StoredFile]:

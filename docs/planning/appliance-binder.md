@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Phase 1 shipped 2026-12-22 and hardened 2026-12-23; phase 2 built and checked in the browser 2026-12-23. See What shipped |
+| **Status** | Phase 1 shipped 2026-12-22 and hardened 2026-12-23; phases 2 and 3 built and checked in the browser 2026-12-23. See What shipped |
 | **Asked for by** | Adrian, 2026-12-22 |
 | **For** | Household admins (add and manage appliances); household members (look things up on phone or wall tablet); automations |
 | **Depends on** | Nothing blocking. Open questions 2, 3, 7 to 11 use their defaults. Target platform: Home Assistant 2026.12 |
@@ -282,13 +282,14 @@ Phase 2 (full panel, including add, edit and delete for every user):
 - [x] Adding an appliance from the panel as a non-admin creates the same subentry, device and entities as the Settings form does for an admin.
 - [x] Export binder returns one ZIP with every appliance's files and metadata.
 - [x] Dashboard card renders one appliance and opens the panel on tap. (Rendered in the browser against the live instance; not yet added through the dashboard editor.)
-- [~] Every user-facing string in the panel, card, `strings.json` and blueprint passes the LLM UI Smells checklist: no marketing verbs, no emoji, no implementation details, no badges on normal state. (Panel, card and `strings.json` reviewed while writing; the blueprint is phase 3.)
+- [x] Every user-facing string in the panel, card, `strings.json` and blueprint passes the LLM UI Smells checklist: no marketing verbs, no emoji, no implementation details, no badges on normal state. (Reviewed while writing; the only markers are "Maintenance due" and "Warranty ending", both exceptional state.)
 
 Phase 3 (maintenance):
 
-- [ ] A task "every 90 days, last done 2026-10-01" yields `next_maintenance` of 2026-12-30 and a calendar event on that date; pressing the log button moves both forward 90 days from today and records the history entry.
-- [ ] The shipped blueprint, given the calendar and a notify target, sends a notification 7 days before a due date with the appliance name and a link that opens its binder page.
-- [ ] `appliance_binder.log_maintenance` with an unknown task raises a translated `ServiceValidationError`.
+- [x] A task "every 90 days, last done 2026-10-01" yields `next_maintenance` of 2026-12-30 and a calendar event on that date; pressing the log button moves both forward 90 days from today and records the history entry.
+- [~] The shipped blueprint, given the calendar and a notify target, sends a notification 7 days before a due date with the appliance name and a link that opens its binder page. (The blueprint validates against Home Assistant's automation blueprint schema and is installed on first setup; not yet run against a real phone.)
+- [x] `appliance_binder.log_maintenance` with an unknown task raises a translated `ServiceValidationError`.
+- [x] A task due today or overdue shows a Home Assistant notification with a link to the appliance, which goes away when the task is logged or removed; the option turns it off. (Added 2026-12-23 at Adrian's request: a due task should notify without any automation.)
 
 Phase 4 (publishing):
 
@@ -329,13 +330,15 @@ Home Assistant 2026.12 no longer takes `http:` settings from YAML without an in-
 
 **Phase 2, 2026-12-23.** Add, edit and delete moved into the panel for every user with write access. The panel's form (`ab-appliance-form`) sends plain WebSocket commands (`appliance_binder/appliances/create`, `update`, `delete`); the server cleans and validates the fields with the same code as the subentry flow and then adds, updates or removes the subentry, so the result is the same device, entities and data as the Settings path. Subentry changes reload the entry, as before; each command waits for that reload before answering, so the panel's next list already has the change. The sidebar panel now stays registered through a reload (removing it sent the browser back to the Overview mid-edit) and is removed only when the entry is disabled or removed. The delete dialog lists the files that go with the appliance and offers Download all first; per-file deletion uses the same dialog instead of the browser's confirm. Export binder is a ZIP with a folder per appliance (name-based, made unique), each with its files and `appliance.json`, plus a `binder.json` index. The `config` command now carries the area list for the form. A small dashboard card (`custom:appliance-binder-card`, 29 KB, loaded on every page through `add_extra_js_url` and built separately from the panel) shows one appliance's name, model, warranty line, file counts and latest photo, with a settings editor to pick the appliance; tapping it opens the panel. Checked in Chrome against the local instance: add with uploads, edit, delete with and without files, export, the card and its editor, the narrow layout. Tests: 90, with the new ones covering create (including an area and a reload), validation messages, update (fields cleared, files kept, no reload when unchanged), delete (files, device, entities gone), admin-only refusal for all three, area list, export contents and folder naming, the refresh event after setup, panel persistence through reload, and card registration.
 
+**Phase 3, 2026-12-23.** Maintenance tasks live in the same `.storage` index as the files (a `tasks` list; older indexes load unchanged). A task is a name, an interval in days, the date last done, optional notes and a capped history of log entries. Per appliance: a `next_maintenance` date sensor with every task's schedule as attributes, and one button per task (`{task} done`) that logs today; buttons appear and disappear with their tasks, and a renamed task keeps its entity id because Home Assistant restores a re-added unique id. On the binder device: a `maintenance_due` count and the `calendar.appliance_binder_maintenance` calendar, whose all-day events are each task's due dates, with an overdue task shown on today until it is logged, the appliance's panel path as the event location and recurrences generated for range queries. Three services take an appliance device and a task name: `log_maintenance`, `add_maintenance_task`, `remove_maintenance_task`; all writes, services and buttons included, honour the admin-only option through the call context. At Adrian's request the integration itself posts a Home Assistant notification per due task (the bell), with a link to the appliance, and clears it when the task is logged or removed; an option turns this off. For phones, the `Appliance maintenance reminder` blueprint uses the new `calendar.event_started` trigger with an offset input and the `mobile_app` notify device action; Home Assistant only installs its own blueprints, so the integration copies it into `blueprints/automation/appliance_binder/` on first setup and never overwrites it. The panel gained a Maintenance section (task list with due state, Done today, Edit, Remove, an inline add form, and one-tap suggestions per category), a "Maintenance due" marker in the list, and the card shows the soonest task. Tests: 101, with 11 new ones covering the model's date maths, the full entity lifecycle against the plan's example dates, rename, reload and appliance removal, every service and its errors, admin-only for services and buttons, the WebSocket commands, the notification option, blueprint installation and blueprint validity.
+
 Not yet verified:
 
-- The Companion apps on a phone (camera capture), and Home Assistant OS specifics (media path, backups).
+- The Companion apps on a phone (camera capture, the reminder blueprint), and Home Assistant OS specifics (media path, backups).
 - The card added through the dashboard editor and in a sections view; only rendered standalone so far.
 - The HACS action, which only runs on a public repository.
 
-Phase 3 and later are unchanged. See Non-goals for the storage overview idea.
+Phase 4 is unchanged. See Non-goals for the storage overview idea.
 
 ## Sources
 

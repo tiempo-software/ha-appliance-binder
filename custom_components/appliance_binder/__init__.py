@@ -26,7 +26,7 @@ from homeassistant.helpers.device_registry import (
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_loaded_integration
 
-from . import files as fs, websocket as ws
+from . import files as fs, maintenance, websocket as ws
 from .const import (
     DOMAIN,
     EVENT_UPDATED,
@@ -35,6 +35,7 @@ from .const import (
     STATIC_URL_PATH,
     SUBENTRY_TYPE_APPLIANCE,
 )
+from .due_notifications import async_setup_due_notifications
 from .http import ArchiveView, ExportView, FileView, UploadView
 from .models import Appliance
 from .runtime import ApplianceBinderConfigEntry, BinderRuntime
@@ -44,6 +45,8 @@ _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
+    Platform.BUTTON,
+    Platform.CALENDAR,
     Platform.DATE,
     Platform.IMAGE,
     Platform.SENSOR,
@@ -69,6 +72,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     for command in ws.COMMANDS:
         websocket_api.async_register_command(hass, command)
+    maintenance.async_setup_services(hass)
 
     integration = async_get_loaded_integration(hass, DOMAIN)
     frontend_dir = integration.file_path / "frontend"
@@ -125,8 +129,10 @@ async def async_setup_entry(
 
     _register_devices(hass, entry, runtime)
     await _async_register_panel(hass, entry)
+    await maintenance.async_install_blueprint(hass)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    async_setup_due_notifications(hass, entry, runtime)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     # Appliance changes reload the entry. Tell open panels to fetch the new
     # list once the entry is marked loaded, which happens right after we return.
