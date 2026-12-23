@@ -1,5 +1,5 @@
 import { LitElement, css, html, nothing } from "lit";
-import { customElement, property, state } from "lit/decorators.js";
+import { property, state } from "lit/decorators.js";
 import {
   deleteFile,
   fetchAppliances,
@@ -33,7 +33,6 @@ function warrantyText(a: Appliance): string {
   return `Warranty ends in ${a.warranty_days_left} days`;
 }
 
-@customElement("appliance-binder-panel")
 export class ApplianceBinderPanel extends LitElement {
   @property({ attribute: false }) hass!: HomeAssistant;
   @property({ type: Boolean }) narrow = false;
@@ -181,6 +180,7 @@ export class ApplianceBinderPanel extends LitElement {
       display: flex;
       align-items: center;
       gap: 12px;
+      flex-wrap: wrap;
     }
     section h2 .spacer {
       flex: 1;
@@ -193,6 +193,7 @@ export class ApplianceBinderPanel extends LitElement {
     }
     button.action, label.action, a.action, select.action {
       font: inherit;
+      white-space: nowrap;
       color: var(--primary-color);
       background: none;
       border: 1px solid var(--primary-color);
@@ -200,6 +201,33 @@ export class ApplianceBinderPanel extends LitElement {
       padding: 6px 12px;
       cursor: pointer;
       text-decoration: none;
+    }
+    .select {
+      position: relative;
+      display: inline-flex;
+    }
+    select.action {
+      appearance: none;
+      -webkit-appearance: none;
+      padding-right: 32px;
+      background-color: var(--card-background-color);
+    }
+    /* Chevron in the control's own colour, centred in the right padding. */
+    .select::after {
+      content: "";
+      position: absolute;
+      right: 13px;
+      top: 50%;
+      width: 7px;
+      height: 7px;
+      border-right: 2px solid var(--primary-color);
+      border-bottom: 2px solid var(--primary-color);
+      transform: translateY(-70%) rotate(45deg);
+      pointer-events: none;
+    }
+    select.action option {
+      color: var(--primary-text-color);
+      background: var(--card-background-color);
     }
     button.quiet {
       font: inherit;
@@ -554,9 +582,11 @@ export class ApplianceBinderPanel extends LitElement {
           <span class="spacer"></span>
           ${canWrite
             ? html`
-                <select class="action" .value=${this._uploadType} @change=${(e: Event) => { this._uploadType = (e.target as HTMLSelectElement).value; }}>
-                  ${Object.entries(DOCUMENT_TYPES).map(([k, v]) => html`<option value=${k}>${v}</option>`)}
-                </select>
+                <span class="select">
+                  <select class="action" .value=${this._uploadType} @change=${(e: Event) => { this._uploadType = (e.target as HTMLSelectElement).value; }}>
+                    ${Object.entries(DOCUMENT_TYPES).map(([k, v]) => html`<option value=${k}>${v}</option>`)}
+                  </select>
+                </span>
                 <label class="action">Upload PDF<input type="file" accept=".pdf,application/pdf" multiple @change=${(e: Event) => this._upload(e, this._uploadType)} /></label>
               `
             : nothing}
@@ -634,4 +664,10 @@ declare global {
   interface HTMLElementTagNameMap {
     "appliance-binder-panel": ApplianceBinderPanel;
   }
+}
+
+// Home Assistant re-imports the module when the panel's URL changes on a
+// reconnect, so a second definition must not throw.
+if (!customElements.get("appliance-binder-panel")) {
+  customElements.define("appliance-binder-panel", ApplianceBinderPanel);
 }

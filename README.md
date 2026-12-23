@@ -2,7 +2,7 @@
 
 A Home Assistant integration for the appliances that have no network connection: the dishwasher, the furnace, the water heater, the mixer. Each one becomes a Home Assistant device with its manual, photos, model and serial numbers, purchase date, warranty and maintenance schedule attached.
 
-> **Status:** phase 1 is scaffolded, passes its tests, and has been exercised end to end inside a live Home Assistant 2026.12.3 core process over its REST and WebSocket APIs. The panel has not yet been checked in a browser. Not published. The implementation plan and what shipped so far are in [docs/planning/appliance-binder.md](docs/planning/appliance-binder.md).
+> **Status:** phase 1 is scaffolded, passes its tests, and has been checked end to end in a live Home Assistant 2026.12.3, panel included. Not yet tried in the Companion apps. Not published. The implementation plan and what shipped so far are in [docs/planning/appliance-binder.md](docs/planning/appliance-binder.md).
 
 ## What it does
 
@@ -76,8 +76,9 @@ The plan has the full threat model and the open questions.
 Requirements: Python 3.14 (via `uv`), Node 24.
 
 ```sh
-# Python: Home Assistant 2026.12.3, its official pytest-homeassistant harness, ruff, mypy
-uv sync --group dev
+# Python: Home Assistant 2026.12.3, its official pytest-homeassistant harness, ruff, mypy.
+# The live group adds the core libraries a running UI needs; tests do not.
+uv sync --group dev --group live
 uv run pytest --cov
 uv run ruff check . && uv run ruff format --check . && uv run mypy
 
@@ -90,7 +91,11 @@ uv run python scripts/sync_translations.py
 
 Tests use Home Assistant's own `pytest-homeassistant` package, released in step with each Home Assistant version. Upgrade `homeassistant`, `pytest-homeassistant` and `home-assistant-frontend` together in `pyproject.toml`. The built frontend is committed so the integration installs from the repository without a build step.
 
-To try it in a real Home Assistant, copy or mount `custom_components/appliance_binder` into the `custom_components` folder of a Home Assistant 2026.12 install and restart.
+### Manual testing
+
+`scripts/dev_ha.sh` starts Home Assistant 2026.12.3 from the project venv on http://localhost:8124, bound to 127.0.0.1 only, with this integration mounted. Its state lives in `.ha-config/`, which git ignores, so what you add survives restarts; delete the folder to start over. On the first run, create an account in the onboarding screens, then go to Settings, Devices & services, Add integration and pick Appliance Binder. Add appliances from the integration's page (Add appliance), and open the Appliance Binder entry in the sidebar to see the panel. Code changes to the integration need a restart of the script. Panel changes need `npm run build` in `frontend-src/`, then a restart and a browser reload, because the script's URL is keyed on the built file.
+
+To try it in your own Home Assistant, copy `custom_components/appliance_binder` into its `custom_components` folder and restart. On the Companion apps, add your dev machine's address as a server to test the panel on a phone.
 
 UI copy and visual rules follow [LLM UI Smells](https://gist.github.com/birep/bb865b2799d3f86d55fde62d7911afbb): plain functional copy, no emoji in controls or headings, badges only for exceptional state, no decoration that does not communicate state or hierarchy, Home Assistant's own CSS variables for theming.
 

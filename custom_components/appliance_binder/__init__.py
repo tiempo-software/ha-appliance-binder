@@ -8,7 +8,9 @@ logged-in users.
 from __future__ import annotations
 
 from functools import partial
+import hashlib
 import logging
+from pathlib import Path
 
 from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import StaticPathConfig
@@ -164,6 +166,8 @@ def _register_devices(
         device_info=DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
             name="Appliance Binder",
+            manufacturer="Appliance Binder",
+            model="Binder",
             entry_type=DeviceEntryType.SERVICE,
             configuration_url=f"homeassistant://{PANEL_URL_PATH}",
         ),
@@ -207,16 +211,29 @@ async def _async_register_panel(
 ) -> None:
     integration = async_get_loaded_integration(hass, DOMAIN)
     version = integration.version or "dev"
+    # Keyed on the built file's content so browsers fetch a fresh copy after
+    # every rebuild despite the long cache lifetime of the static path.
+    digest = await hass.async_add_executor_job(
+        _panel_digest, Path(__file__).parent / "frontend" / "appliance-binder-panel.js"
+    )
     await panel_custom.async_register_panel(
         hass,
         frontend_url_path=PANEL_URL_PATH,
         webcomponent_name=PANEL_ELEMENT,
         sidebar_title="Appliance Binder",
         sidebar_icon="mdi:book-open-variant",
-        module_url=f"{STATIC_URL_PATH}/appliance-binder-panel.js?v={version}",
+        module_url=f"{STATIC_URL_PATH}/appliance-binder-panel.js?v={version}-{digest}",
         require_admin=False,
         config={"entry_id": entry.entry_id, "static_url": STATIC_URL_PATH},
     )
+
+
+def _panel_digest(path: Path) -> str:
+    """Short hash of the built panel script. Blocking."""
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()[:8]
+    except OSError:
+        return "missing"
 
 
 __all__ = ["SUBENTRY_TYPE_APPLIANCE", "appliance_device_info"]

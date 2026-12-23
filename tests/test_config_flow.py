@@ -85,6 +85,7 @@ async def test_add_appliance_with_uploads(
             CONF_PHOTO_UPLOAD: photo,
         },
     )
+    await hass.async_block_till_done()
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "Oven"
     data = result["data"]
@@ -125,6 +126,7 @@ async def test_add_appliance_rejects_bad_upload(
         result["flow_id"],
         {CONF_NAME: "Fridge", CONF_CATEGORY: "refrigerator", CONF_MANUAL_UPLOAD: bad},
     )
+    await hass.async_block_till_done()
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {CONF_MANUAL_UPLOAD: "unsupported_file_type"}
 
@@ -137,12 +139,14 @@ async def test_add_appliance_rejects_bad_upload(
             CONF_MANUAL_UPLOAD: uuid.uuid4().hex,
         },
     )
+    await hass.async_block_till_done()
     assert result["errors"] == {CONF_MANUAL_UPLOAD: "upload_missing"}
 
     # Fix it and finish.
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {CONF_NAME: "Fridge", CONF_CATEGORY: "refrigerator"}
     )
+    await hass.async_block_till_done()
     assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
@@ -162,6 +166,7 @@ async def test_add_appliance_date_validation(
             CONF_WARRANTY_END: "2025-04-01",
         },
     )
+    await hass.async_block_till_done()
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {CONF_WARRANTY_END: "warranty_end_before_purchase"}
 
@@ -200,6 +205,7 @@ async def test_reconfigure_appliance(
             CONF_MANUAL_UPLOAD: receipt,
         },
     )
+    await hass.async_block_till_done()
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reconfigure_successful"
     await hass.async_block_till_done()
@@ -273,5 +279,6 @@ async def test_zero_warranty_months_dropped(
         result["flow_id"],
         {CONF_NAME: "Kettle", CONF_CATEGORY: "other", CONF_WARRANTY_MONTHS: value},
     )
+    await hass.async_block_till_done()
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert CONF_WARRANTY_MONTHS not in result["data"]

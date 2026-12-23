@@ -1,12 +1,11 @@
 import { LitElement, css, html, nothing } from "lit";
-import { customElement, property, state } from "lit/decorators.js";
+import { property, state } from "lit/decorators.js";
 import * as pdfjs from "pdfjs-dist";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist";
 
 let workerConfigured = false;
 
 /** Renders a PDF with page navigation, zoom and text search. */
-@customElement("ab-pdf-viewer")
 export class AbPdfViewer extends LitElement {
   @property() src = "";
   @property() staticUrl = "";
@@ -15,6 +14,7 @@ export class AbPdfViewer extends LitElement {
 
   @state() private _doc: PDFDocumentProxy | null = null;
   @state() private _page = 1;
+  @state() private _pageSize = { width: 612, height: 792 }; // page 1 at scale 1
   @state() private _pages = 0;
   @state() private _scale = 1;
   @state() private _error = "";
@@ -24,6 +24,7 @@ export class AbPdfViewer extends LitElement {
   @state() private _searching = false;
 
   private _observer?: IntersectionObserver;
+  private _scrollFrame = 0;
   private _task: PDFDocumentLoadingTask | null = null;
   private _rendered = new Map<number, number>(); // page -> scale rendered at
   private _rendering = new Set<number>();
@@ -153,6 +154,9 @@ export class AbPdfViewer extends LitElement {
       });
       this._task = task;
       const doc = await task.promise;
+      const first = await doc.getPage(1);
+      const { width, height } = first.getViewport({ scale: 1 });
+      this._pageSize = { width, height };
       this._doc = doc;
       this._pages = doc.numPages;
       await this.updateComplete;
@@ -169,8 +173,7 @@ export class AbPdfViewer extends LitElement {
     const page = await this._doc.getPage(1);
     const viewport = page.getViewport({ scale: 1 });
     const available = container.clientWidth - 24;
-    const scale = Math.max(0.3, Math.min(3, available / viewport.width));
-    this._scale = Math.round(scale * 100) / 100;
+    this._setScale(Math.max(0.3, Math.min(3, available / viewport.width)));
   }
 
   private _observePages(): void {
@@ -181,15 +184,34 @@ export class AbPdfViewer extends LitElement {
       (entries) => {
         for (const entry of entries) {
           const num = Number((entry.target as HTMLElement).dataset.page);
-          if (entry.isIntersecting) {
-            void this._renderPage(num);
-            if (entry.intersectionRatio > 0.5) this._page = num;
-          }
+          if (entry.isIntersecting) void this._renderPage(num);
         }
       },
-      { root: container, rootMargin: "400px 0px", threshold: [0, 0.5] },
+      { root: container, rootMargin: "400px 0px", threshold: 0 },
     );
     for (const el of container.querySelectorAll(".page")) this._observer.observe(el);
+    this._updateCurrentPage();
+  }
+
+  /** The current page is the last one whose top is above a third of the viewport. */
+  private _updateCurrentPage(): void {
+    const container = this.renderRoot.querySelector(".pages") as HTMLElement | null;
+    if (!container || !this._pages) return;
+    const line = container.scrollTop + container.clientHeight / 3;
+    let current = 1;
+    for (const el of container.querySelectorAll<HTMLElement>(".page")) {
+      if (el.offsetTop <= line) current = Number(el.dataset.page);
+      else break;
+    }
+    this._page = current;
+  }
+
+  private _onScroll(): void {
+    if (this._scrollFrame) return;
+    this._scrollFrame = requestAnimationFrame(() => {
+      this._scrollFrame = 0;
+      this._updateCurrentPage();
+    });
   }
 
   private async _renderPage(num: number): Promise<void> {
@@ -223,11 +245,19 @@ export class AbPdfViewer extends LitElement {
     const el = this.renderRoot.querySelector(`.page[data-page="${target}"]`);
     el?.scrollIntoView({ block: "start" });
     this._page = target;
+    requestAnimationFrame(() => this._updateCurrentPage());
   }
 
   private _zoom(delta: number): void {
     this._fitWidth = false;
-    this._scale = Math.round(Math.min(4, Math.max(0.3, this._scale + delta)) * 100) / 100;
+    this._setScale(Math.min(4, Math.max(0.3, this._scale + delta)));
+  }
+
+  /** Change the scale and keep the page the reader was on at the top. */
+  private _setScale(scale: number): void {
+    const page = this._page;
+    this._scale = Math.round(scale * 100) / 100;
+    void this.updateComplete.then(() => this._goTo(page));
   }
 
   private async _search(): Promise<void> {
@@ -318,13 +348,19 @@ export class AbPdfViewer extends LitElement {
             : nothing}
         </span>
       </div>
-      <div class="pages">
+      <div class="pages" @scroll=${this._onScroll}>
         ${this._error
           ? html`<div class="status error">Could not open this PDF: ${this._error}</div>`
           : !this._doc
             ? html`<div class="status">Loading…</div>`
             : Array.from({ length: this._pages }, (_, i) => i + 1).map(
-                (num) => html`<div class="page" data-page=${num}><canvas></canvas></div>`,
+                (num) => html`<div
+                  class="page"
+                  data-page=${num}
+                  style=${`width:${Math.floor(this._pageSize.width * this._scale)}px;min-height:${Math.floor(this._pageSize.height * this._scale)}px`}
+                >
+                  <canvas></canvas>
+                </div>`,
               )}
       </div>
     `;
@@ -335,4 +371,8 @@ declare global {
   interface HTMLElementTagNameMap {
     "ab-pdf-viewer": AbPdfViewer;
   }
+}
+
+if (!customElements.get("ab-pdf-viewer")) {
+  customElements.define("ab-pdf-viewer", AbPdfViewer);
 }

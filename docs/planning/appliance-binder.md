@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Phase 1 scaffolded 2026-12-22 and smoke tested against a live Home Assistant 2026.12.3 core process the same day. Panel not yet seen in a browser. See What shipped |
+| **Status** | Phase 1 scaffolded 2026-12-22, smoke tested over the API and checked in a browser against a live Home Assistant 2026.12.3 the same day. See What shipped |
 | **Asked for by** | Adrian, 2026-12-22 |
 | **For** | Household admins (add and manage appliances); household members (look things up on phone or wall tablet); automations |
 | **Depends on** | Nothing blocking. Open questions 2, 3, 7 to 11 use their defaults. Target platform: Home Assistant 2026.12 |
@@ -319,11 +319,14 @@ Changed from the plan:
 
 The test found one bug, fixed the same day: removing the integration left an empty `.tmp` folder in the media directory. The root is now removed when it is empty.
 
+**Browser check, 2026-12-22.** With the real frontend package installed, the panel was exercised in Chrome against the same local Home Assistant (`scripts/dev_ha.sh`): appliance list, detail page, PDF viewer (paging, zoom, fit width, text search across pages), photo overlay, narrow layout, and the device page's Visit link into the panel. Fixed on the way: the viewer's page counter showed the last page on open because unrendered pages had no height (placeholders are now sized up front and the current page follows scroll position); zoom now keeps the current page in view; the document-type select's chevron was misaligned (now drawn in the theme colour); section headers overflowed on narrow screens; a reconnect after an integration update re-imported the panel module and threw on a second custom element definition (definitions are now guarded); the panel script URL is keyed on the built file's hash so a rebuild is never served from cache; the service device now has a manufacturer and model instead of showing unknown. Two flow tests raced the entry reload scheduled after adding an appliance and now wait for it.
+
+Home Assistant 2026.12 no longer takes `http:` settings from YAML without an in-app confirmation and restarts after five minutes if none comes; the dev script writes its port and a 127.0.0.1 bind straight into `.storage/http`. The UI also needs a handful of core libraries the test harness does not, kept in the `live` dependency group. Two voice libraries only build from source and the Command Line Tools on the dev Mac lack C++ headers, so `scripts/dev_stubs` stands in for them.
+
 Not yet verified:
 
-- The panel rendered in a browser and the Companion apps, including PDF.js. Needs a Home Assistant with the real frontend package, which the network did not allow today.
-- hassfest and the HACS action, which run in CI only.
-- A `home-assistant-frontend==20261125.7` dev dependency is pinned for CI; it could not be installed locally.
+- The Companion apps on a phone, and Home Assistant OS specifics (media path, backups).
+- The HACS action, which only runs on a public repository.
 
 Phase 2 and later are unchanged.
 
