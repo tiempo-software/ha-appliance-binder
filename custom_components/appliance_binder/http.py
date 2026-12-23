@@ -115,7 +115,9 @@ class UploadView(HomeAssistantView):
             _LOGGER.warning(
                 "Upload refused: user %s may not write", getattr(user, "id", None)
             )
-            return self.json_message("Not allowed to upload", HTTPStatus.FORBIDDEN)
+            return self.json_message(
+                "Only administrators can upload files", HTTPStatus.FORBIDDEN
+            )
 
         try:
             fields, temp_path, original_name = await self._read_multipart(

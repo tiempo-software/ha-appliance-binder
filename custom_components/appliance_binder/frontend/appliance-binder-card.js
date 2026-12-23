@@ -731,7 +731,7 @@ var lt = "/appliance-binder", ut = 3e5, dt = 6e4, en = (e) => e.warranty_days_le
 		let e = this._appliance;
 		if (!e) return I`<ha-card @click=${this._open}>
         <div class="empty">
-          ${this._loaded ? this._config.appliance_id ? "This appliance is no longer in the binder." : "Choose an appliance in the card settings." : ""}
+          ${this._loaded ? this._config.appliance_id ? "This appliance has been deleted." : "Choose an appliance." : ""}
         </div>
       </ha-card>`;
 		let t = [e.manufacturer, e.model].filter(Boolean).join(" ") || ct[e.category] || "", n = en(e), r = e.warranty_days_left !== null && e.warranty_days_left >= 0 && e.warranty_days_left <= 30, i = tn(e);
@@ -825,6 +825,6 @@ var $ = class extends q {
 Z([J({ attribute: !1 })], $.prototype, "hass", void 0), Z([Y()], $.prototype, "_config", void 0), Z([Y()], $.prototype, "_appliances", void 0), customElements.get("appliance-binder-card") || (customElements.define("appliance-binder-card", Q), customElements.define("appliance-binder-card-editor", $), window.customCards = window.customCards ?? [], window.customCards.push({
 	type: "appliance-binder-card",
 	name: "Appliance Binder",
-	description: "One appliance's details, warranty and documents. Opens its binder page."
+	description: "One appliance, with its next maintenance, warranty and files. Tap it to open the appliance."
 }));
 export { Q as ApplianceBinderCard, $ as ApplianceBinderCardEditor };

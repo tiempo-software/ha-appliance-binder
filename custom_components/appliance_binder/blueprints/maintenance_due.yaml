@@ -1,16 +1,14 @@
 blueprint:
   name: Appliance maintenance reminder
   description: >-
-    Sends a notification to a phone before an appliance maintenance task is
-    due, with a link to the appliance's page in Appliance Binder. Uses the
-    binder's maintenance calendar; Appliance Binder also shows a notification
-    inside Home Assistant on the day a task is due, with no automation needed.
+    Reminds you on your phone before an appliance's maintenance is due, with a
+    link to the appliance in Appliance Binder.
   domain: automation
   author: Appliance Binder
   input:
     calendar:
       name: Maintenance calendar
-      description: The calendar Appliance Binder keeps its due dates in.
+      description: The binder's maintenance calendar.
       default: calendar.appliance_binder_maintenance
       selector:
         entity:
@@ -27,9 +25,9 @@ blueprint:
     lead:
       name: How far ahead
       description: >-
-        How long before the due date to send the reminder. Due dates start at
-        midnight, so 6 days and 15 hours sends it at 9:00 in the morning,
-        seven days ahead. Set 0 to be notified on the day at midnight.
+        How long before the due date to send the reminder. A due date starts
+        at midnight, so 6 days and 15 hours means 9 in the morning, a week
+        ahead.
       default:
         days: -6
         hours: -15

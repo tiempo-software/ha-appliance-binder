@@ -3,23 +3,23 @@
     "step": {
       "user": {
         "title": "Appliance Binder",
-        "description": "Creates the binder. Add appliances afterwards from the integration page."
+        "description": "Creates your binder. You add appliances afterwards."
       }
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Storage and permissions",
+        "title": "Options",
         "data": {
           "storage_dir": "Storage folder",
-          "admin_only_writes": "Only administrators can add, change or delete",
-          "notify_when_due": "Show a notification in Home Assistant when maintenance is due"
+          "admin_only_writes": "Only administrators can make changes",
+          "notify_when_due": "Notify in Home Assistant when maintenance is due"
         },
         "data_description": {
-          "storage_dir": "Leave empty to use {default_dir}. To keep files on a NAS, mount it under Network storage as type Media and enter its path here. The folder must exist.",
-          "admin_only_writes": "When off, every logged-in user can add appliances, upload and delete files.",
-          "notify_when_due": "One notification per due task, cleared when it is logged. Phone notifications come from the Appliance maintenance reminder blueprint."
+          "storage_dir": "Leave empty to use {default_dir}. To keep files on a NAS, mount it under Network storage as Media and enter a folder on it here. The folder must already exist.",
+          "admin_only_writes": "When off, anyone who is logged in can add appliances, upload files and log maintenance.",
+          "notify_when_due": "One notification per task on the day it is due, cleared once it is logged."
         }
       }
     },
@@ -57,8 +57,8 @@
           },
           "data_description": {
             "model": "The model name as printed on the appliance.",
-            "model_id": "The exact model number from the rating plate, if different.",
-            "warranty_months": "Months from the purchase date. Ignored when an end date is given.",
+            "model_id": "From the rating plate, if different from the model.",
+            "warranty_months": "Counted from the purchase date. Ignored when an end date is given.",
             "warranty_end": "Overrides the warranty length."
           }
         },
@@ -83,11 +83,11 @@
           },
           "data_description": {
             "model": "The model name as printed on the appliance.",
-            "model_id": "The exact model number from the rating plate, if different.",
-            "warranty_months": "Months from the purchase date. Ignored when an end date is given.",
+            "model_id": "From the rating plate, if different from the model.",
+            "warranty_months": "Counted from the purchase date. Ignored when an end date is given.",
             "warranty_end": "Overrides the warranty length.",
-            "manual_upload": "Existing documents are kept. Manage them in the Appliance Binder panel.",
-            "photo_upload": "Existing photos are kept. Manage them in the Appliance Binder panel."
+            "manual_upload": "Documents already added are kept.",
+            "photo_upload": "Photos already added are kept."
           }
         }
       },
@@ -98,7 +98,7 @@
         "upload_missing": "The upload expired. Choose the file again."
       },
       "abort": {
-        "entry_not_loaded": "Appliance Binder is not loaded. Check its storage folder and try again."
+        "entry_not_loaded": "Appliance Binder is not loaded. Check its storage folder, then try again."
       }
     }
   },
@@ -188,19 +188,19 @@
       "message": "The storage folder must be inside a media directory."
     },
     "not_allowed": {
-      "message": "Only administrators can change appliances on this Home Assistant."
+      "message": "Only administrators can make changes."
     },
     "storage_unavailable": {
-      "message": "The storage folder {path} is not available. If it is a network share, check that it is mounted."
+      "message": "The storage folder {path} cannot be reached. If it is on a network share, check that the share is mounted."
     },
     "not_loaded": {
       "message": "Appliance Binder is not loaded."
     },
     "unknown_device": {
-      "message": "Device {device_id} is not an appliance in the binder."
+      "message": "That device is not an appliance in the binder."
     },
     "unknown_appliance": {
-      "message": "Appliance {appliance_id} is not in the binder."
+      "message": "That appliance is not in the binder."
     },
     "unknown_task": {
       "message": "{appliance} has no task named {task}."
@@ -212,7 +212,7 @@
   "services": {
     "log_maintenance": {
       "name": "Log maintenance",
-      "description": "Records that a maintenance task was done, which moves its next due date forward.",
+      "description": "Records that a task was done. Its next due date moves forward.",
       "fields": {
         "device_id": {
           "name": "Appliance",
@@ -228,7 +228,7 @@
         },
         "note": {
           "name": "Note",
-          "description": "Kept with the history entry."
+          "description": "Saved with this entry in the task's log."
         }
       }
     },
@@ -250,13 +250,13 @@
         },
         "last_done": {
           "name": "Last done",
-          "description": "When it was last done, so the first due date can be worked out."
+          "description": "When it was last done. Leave empty if it never was."
         }
       }
     },
     "remove_maintenance_task": {
       "name": "Remove maintenance task",
-      "description": "Removes a task and its history from an appliance.",
+      "description": "Removes a task and its log from an appliance.",
       "fields": {
         "device_id": {
           "name": "Appliance",

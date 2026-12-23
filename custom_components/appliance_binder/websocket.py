@@ -25,7 +25,7 @@ from .runtime import BinderRuntime, get_runtime, serialize_task
 
 ERR_NOT_LOADED = "not_loaded"
 ERR_INVALID_INPUT = "invalid_input"
-_NOT_LOADED_MESSAGE = "Appliance Binder not loaded"
+_NOT_LOADED_MESSAGE = "Appliance Binder is not loaded"
 
 
 def _runtime_or_error(
@@ -49,7 +49,7 @@ def _writable_runtime_or_error(
         connection.send_error(
             msg["id"],
             websocket_api.ERR_UNAUTHORIZED,
-            "Only administrators can change appliances on this Home Assistant",
+            "Only administrators can make changes",
         )
         return None
     return runtime

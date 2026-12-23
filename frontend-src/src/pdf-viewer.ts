@@ -313,13 +313,13 @@ export class AbPdfViewer extends LitElement {
             .value=${String(this._page)}
             @change=${(e: Event) => this._goTo(Number((e.target as HTMLInputElement).value))}
           />
-          <span>/ ${this._pages || "–"}</span>
+          <span>of ${this._pages || "…"}</span>
           <button @click=${() => this._goTo(this._page + 1)} ?disabled=${this._page >= this._pages}>Next</button>
         </span>
         <span class="group">
-          <button @click=${() => this._zoom(-0.2)}>−</button>
+          <button @click=${() => this._zoom(-0.2)} aria-label="Zoom out">−</button>
           <span>${Math.round(this._scale * 100)}%</span>
-          <button @click=${() => this._zoom(0.2)}>+</button>
+          <button @click=${() => this._zoom(0.2)} aria-label="Zoom in">+</button>
           <button @click=${() => { this._fitWidth = true; void this._fitToWidth(); }}>Fit width</button>
         </span>
         <span class="group">
@@ -333,8 +333,8 @@ export class AbPdfViewer extends LitElement {
           <button @click=${this._search} ?disabled=${this._searching}>Find</button>
           ${this._matches.length
             ? html`
-                <button @click=${() => this._nextMatch(-1)}>↑</button>
-                <button @click=${() => this._nextMatch(1)}>↓</button>
+                <button @click=${() => this._nextMatch(-1)}>Previous match</button>
+                <button @click=${() => this._nextMatch(1)}>Next match</button>
                 <span class="matches">${this._matchIndex + 1} of ${this._matches.length} pages</span>
               `
             : this._query && !this._searching && this._doc
@@ -350,7 +350,7 @@ export class AbPdfViewer extends LitElement {
       </div>
       <div class="pages" @scroll=${this._onScroll}>
         ${this._error
-          ? html`<div class="status error">Could not open this PDF: ${this._error}</div>`
+          ? html`<div class="status error">This PDF could not be opened. ${this._error}</div>`
           : !this._doc
             ? html`<div class="status">Loading…</div>`
             : Array.from({ length: this._pages }, (_, i) => i + 1).map(

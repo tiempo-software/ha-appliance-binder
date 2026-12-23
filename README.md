@@ -34,7 +34,7 @@ Only one binder can be added.
 
 ## Adding an appliance
 
-Appliances can be added in two places that produce the same result: **Add appliance** on the Appliance Binder page in the sidebar, which any logged-in user can use, and **Add appliance** on the integration's page in Settings, which only administrators can open. Every field except the name is optional.
+Appliances can be added in two places with the same result: **Add appliance** on the Appliance Binder page in the sidebar, open to anyone who is logged in, and **Add appliance** on the integration's page in Settings, which only administrators can open. Every field except the name is optional.
 
 | Field | Notes |
 |---|---|
@@ -79,7 +79,7 @@ Each appliance's page has a **Maintenance** section.
 
 A task is due on its last done date plus the interval. A task that has never been logged has no due date until it is logged once.
 
-**Notifications.** On the day a task is due, Home Assistant shows a notification with a link to the appliance. It is cleared when the task is logged or removed. The **Show a notification in Home Assistant when maintenance is due** option turns this off.
+**Notifications.** On the day a task is due, Home Assistant shows a notification with a link to the appliance. It is cleared when the task is logged or removed. The **Notify in Home Assistant when maintenance is due** option turns this off.
 
 **Reminders on your phone.** The integration installs the **Appliance maintenance reminder** blueprint under **Settings**, **Automations & scenes**, **Blueprints**. Create an automation from it, pick the phone to notify (it must run the Companion app) and how far ahead to send the reminder. The reminder names the appliance and task and opens the appliance's page when tapped. The blueprint is copied once, so your edits to it are kept.
 
@@ -130,8 +130,8 @@ Open the integration in **Settings**, **Devices & services** and choose **Config
 | Option | Default | Notes |
 |---|---|---|
 | Storage folder | `appliance_binder` in the media folder | Must be inside a media directory and must already exist. |
-| Only administrators can add, change or delete | Off | When off, every logged-in user can add appliances, upload and delete files and log maintenance. Viewing and downloading is always open to every logged-in user. |
-| Show a notification in Home Assistant when maintenance is due | On | One notification per due task, cleared when it is logged. |
+| Only administrators can make changes | Off | When off, anyone who is logged in can add appliances, upload and delete files and log maintenance. Viewing and downloading is always open to everyone who is logged in. |
+| Notify in Home Assistant when maintenance is due | On | One notification per task on the day it is due, cleared once it is logged. |
 
 Changing an option reloads the integration; nothing is lost.
 
@@ -149,7 +149,7 @@ Download anything you want to keep with **Export binder** first. Then delete the
 ## Troubleshooting
 
 - **"Appliance Binder is not loaded"** when adding an appliance, or the entry shows an error in Settings: the storage folder is missing or not writable. Check the **Storage folder** option; with a NAS, check that the mount is connected. The integration retries on its own.
-- **"Only administrators can change appliances"**: the **Only administrators can add, change or delete** option is on. An administrator can turn it off under Configure.
+- **"Only administrators can make changes"**: the **Only administrators can make changes** option is on. An administrator can turn it off under Configure.
 - **The device page shows "logo not available"** on Home Assistant older than 2026.3. Newer versions read the integration's own images.
 - **No notification when a task is due**: the option is off, or the task has never been logged, so it has no due date. The notification appears at midnight on the due day and whenever the task is changed.
 - **The phone reminder does not arrive**: open the automation created from the blueprint and check that the calendar is the binder's **Maintenance** calendar and the device runs the Companion app. The reminder fires once per due date, the chosen time ahead of midnight.

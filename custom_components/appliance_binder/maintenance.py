@@ -137,8 +137,7 @@ async def _remove_task(call: ServiceCall) -> None:
         await runtime.async_remove_task(call.hass, task.task_id)
 
 
-# ---------------------------------------------------------------------------
-# Blueprint
+# Blueprint.
 
 
 def blueprint_source() -> Path:

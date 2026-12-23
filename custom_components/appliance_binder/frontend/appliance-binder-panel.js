@@ -18215,13 +18215,13 @@ var ly = !1, uy = class extends pt {
             .value=${String(this._page)}
             @change=${(e) => this._goTo(Number(e.target.value))}
           />
-          <span>/ ${this._pages || "–"}</span>
+          <span>of ${this._pages || "…"}</span>
           <button @click=${() => this._goTo(this._page + 1)} ?disabled=${this._page >= this._pages}>Next</button>
         </span>
         <span class="group">
-          <button @click=${() => this._zoom(-.2)}>−</button>
+          <button @click=${() => this._zoom(-.2)} aria-label="Zoom out">−</button>
           <span>${Math.round(this._scale * 100)}%</span>
-          <button @click=${() => this._zoom(.2)}>+</button>
+          <button @click=${() => this._zoom(.2)} aria-label="Zoom in">+</button>
           <button @click=${() => {
 			this._fitWidth = !0, this._fitToWidth();
 		}}>Fit width</button>
@@ -18240,8 +18240,8 @@ var ly = !1, uy = class extends pt {
           />
           <button @click=${this._search} ?disabled=${this._searching}>Find</button>
           ${this._matches.length ? A`
-                <button @click=${() => this._nextMatch(-1)}>↑</button>
-                <button @click=${() => this._nextMatch(1)}>↓</button>
+                <button @click=${() => this._nextMatch(-1)}>Previous match</button>
+                <button @click=${() => this._nextMatch(1)}>Next match</button>
                 <span class="matches">${this._matchIndex + 1} of ${this._matches.length} pages</span>
               ` : this._query && !this._searching && this._doc ? A`<span class="matches">No matches</span>` : j}
         </span>
@@ -18251,7 +18251,7 @@ var ly = !1, uy = class extends pt {
         </span>
       </div>
       <div class="pages" @scroll=${this._onScroll}>
-        ${this._error ? A`<div class="status error">Could not open this PDF: ${this._error}</div>` : this._doc ? Array.from({ length: this._pages }, (e, t) => t + 1).map((e) => A`<div
+        ${this._error ? A`<div class="status error">This PDF could not be opened. ${this._error}</div>` : this._doc ? Array.from({ length: this._pages }, (e, t) => t + 1).map((e) => A`<div
                   class="page"
                   data-page=${e}
                   style=${`width:${Math.floor(this._pageSize.width * this._scale)}px;min-height:${Math.floor(this._pageSize.height * this._scale)}px`}
@@ -18719,7 +18719,7 @@ var $ = class extends pt {
 	_delete(e) {
 		this._confirm = {
 			title: e.kind === "photo" ? "Delete this photo?" : `Delete "${e.original_name}"?`,
-			body: "The file is removed from the binder right away. Download it first if you want to keep a copy.",
+			body: "It is deleted right away. Download it first if you want to keep a copy.",
 			files: [],
 			downloadAll: null,
 			action: async () => {
@@ -18730,7 +18730,7 @@ var $ = class extends pt {
 	_removeTask(e, t) {
 		this._confirm = {
 			title: `Remove "${e.name}"?`,
-			body: e.history.length ? `The task and the ${e.history.length === 1 ? "date you logged" : `${e.history.length} dates you logged`} are removed.` : "The task is removed from this appliance.",
+			body: e.history.length ? "Its log of when it was done goes with it." : "",
 			files: [],
 			downloadAll: null,
 			label: "Remove",
@@ -18742,7 +18742,7 @@ var $ = class extends pt {
 	_deleteAppliance(e) {
 		this._confirm = {
 			title: `Delete ${e.name}?`,
-			body: e.files.length ? `Its device, entities and ${e.files.length === 1 ? "this file" : `these ${e.files.length} files`} are removed right away.` : "Its device and entities are removed right away.",
+			body: e.files.length ? `${e.name} and ${e.files.length === 1 ? "its file" : `its ${e.files.length} files`} are deleted right away. Download them first if you want to keep them.` : `${e.name} is deleted right away.`,
 			files: e.files,
 			downloadAll: e.files.length ? e : null,
 			action: async () => {
@@ -18836,7 +18836,7 @@ var $ = class extends pt {
 		}}>
       <div class="dialog" role="dialog" aria-labelledby="confirm-title">
         <h2 id="confirm-title">${e.title}</h2>
-        <div>${e.body}</div>
+        ${e.body ? A`<div>${e.body}</div>` : j}
         ${e.files.length ? A`<ul>
               ${e.files.map((e) => A`<li>${e.original_name}${e.kind === "document" ? ` (${hn[e.document_type ?? "other"]})` : ""}</li>`)}
             </ul>` : j}
@@ -18878,7 +18878,7 @@ var $ = class extends pt {
     </nav>` : A`<nav>
         ${n}
         <div class="empty">
-          ${e ? "No appliances yet." : A`No appliances yet.<br />An administrator can add one in Settings, Devices &amp; services, Appliance Binder.`}
+          ${e ? "No appliances yet." : A`No appliances yet.<br />An administrator can add one.`}
         </div>
       </nav>`;
 	}
@@ -18888,7 +18888,7 @@ var $ = class extends pt {
       </main>`;
 		let t = this._config?.can_write ?? !1, n = e.files.filter((e) => e.kind === "document"), r = e.files.filter((e) => e.kind === "photo"), i = this.hass.language, a = [e.manufacturer, e.model].filter(Boolean).join(" ");
 		return A`<main>
-      ${this.narrow ? A`<button class="back" @click=${() => this._select(null)}>‹ All appliances</button>` : j}
+      ${this.narrow ? A`<button class="back" @click=${() => this._select(null)}>All appliances</button>` : j}
       ${this._error ? A`<div class="note error">${this._error}</div>` : j}
       ${this._busy && !this._confirm ? A`<div class="note">${this._busy}</div>` : j}
       <div class="title">

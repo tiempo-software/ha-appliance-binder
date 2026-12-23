@@ -554,7 +554,7 @@ export class ApplianceBinderPanel extends LitElement {
   private _delete(file: StoredFile): void {
     this._confirm = {
       title: file.kind === "photo" ? "Delete this photo?" : `Delete "${file.original_name}"?`,
-      body: "The file is removed from the binder right away. Download it first if you want to keep a copy.",
+      body: "It is deleted right away. Download it first if you want to keep a copy.",
       files: [],
       downloadAll: null,
       action: async () => {
@@ -567,9 +567,7 @@ export class ApplianceBinderPanel extends LitElement {
   private _removeTask(task: MaintenanceTask, remove: () => Promise<unknown>): void {
     this._confirm = {
       title: `Remove "${task.name}"?`,
-      body: task.history.length
-        ? `The task and the ${task.history.length === 1 ? "date you logged" : `${task.history.length} dates you logged`} are removed.`
-        : "The task is removed from this appliance.",
+      body: task.history.length ? "Its log of when it was done goes with it." : "",
       files: [],
       downloadAll: null,
       label: "Remove",
@@ -584,8 +582,8 @@ export class ApplianceBinderPanel extends LitElement {
     this._confirm = {
       title: `Delete ${a.name}?`,
       body: a.files.length
-        ? `Its device, entities and ${a.files.length === 1 ? "this file" : `these ${a.files.length} files`} are removed right away.`
-        : "Its device and entities are removed right away.",
+        ? `${a.name} and ${a.files.length === 1 ? "its file" : `its ${a.files.length} files`} are deleted right away. Download them first if you want to keep them.`
+        : `${a.name} is deleted right away.`,
       files: a.files,
       downloadAll: a.files.length ? a : null,
       action: async () => {
@@ -695,7 +693,7 @@ export class ApplianceBinderPanel extends LitElement {
     return html`<div class="dialog-scrim" @click=${(e: Event) => { if (e.target === e.currentTarget && !this._busy) this._confirm = null; }}>
       <div class="dialog" role="dialog" aria-labelledby="confirm-title">
         <h2 id="confirm-title">${c.title}</h2>
-        <div>${c.body}</div>
+        ${c.body ? html`<div>${c.body}</div>` : nothing}
         ${c.files.length
           ? html`<ul>
               ${c.files.map((f) => html`<li>${f.original_name}${f.kind === "document" ? ` (${DOCUMENT_TYPES[f.document_type ?? "other"]})` : ""}</li>`)}
@@ -729,7 +727,7 @@ export class ApplianceBinderPanel extends LitElement {
         <div class="empty">
           ${canWrite
             ? "No appliances yet."
-            : html`No appliances yet.<br />An administrator can add one in Settings, Devices &amp; services, Appliance Binder.`}
+            : html`No appliances yet.<br />An administrator can add one.`}
         </div>
       </nav>`;
     }
@@ -769,7 +767,7 @@ export class ApplianceBinderPanel extends LitElement {
     const lang = this.hass.language;
     const model = [a.manufacturer, a.model].filter(Boolean).join(" ");
     return html`<main>
-      ${this.narrow ? html`<button class="back" @click=${() => this._select(null)}>‹ All appliances</button>` : nothing}
+      ${this.narrow ? html`<button class="back" @click=${() => this._select(null)}>All appliances</button>` : nothing}
       ${this._error ? html`<div class="note error">${this._error}</div>` : nothing}
       ${this._busy && !this._confirm ? html`<div class="note">${this._busy}</div>` : nothing}
       <div class="title">

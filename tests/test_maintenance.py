@@ -53,8 +53,7 @@ async def _call(ws, message: dict):
     return await ws.receive_json()
 
 
-# ---------------------------------------------------------------------------
-# Model
+# Model.
 
 
 def test_task_dates() -> None:
@@ -71,8 +70,7 @@ def test_task_dates() -> None:
     assert task.days_until_due(date(2027, 1, 2)) == -3
 
 
-# ---------------------------------------------------------------------------
-# Runtime, sensors, button, calendar
+# Runtime, sensors, button, calendar.
 
 
 async def test_task_lifecycle_through_entities(
@@ -215,8 +213,7 @@ async def test_tasks_survive_reload_and_go_with_appliance(
     assert hass.states.get("button.furnace_annual_service_done") is None
 
 
-# ---------------------------------------------------------------------------
-# Services
+# Services.
 
 
 async def test_services(
@@ -345,8 +342,7 @@ async def test_services_respect_admin_only(
         )
 
 
-# ---------------------------------------------------------------------------
-# WebSocket
+# WebSocket.
 
 
 async def test_task_websocket_commands(
@@ -468,8 +464,7 @@ async def test_task_commands_admin_only(
     assert msg["error"]["code"] == "unauthorized"
 
 
-# ---------------------------------------------------------------------------
-# Notifications option and blueprint
+# Notifications option and blueprint.
 
 
 async def test_notifications_can_be_turned_off(

@@ -118,7 +118,7 @@ class FileStore:
             await self.async_save()
         return removed
 
-    # -- tasks --------------------------------------------------------------
+    # Tasks.
 
     @property
     def tasks(self) -> dict[str, MaintenanceTask]:

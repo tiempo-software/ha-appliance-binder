@@ -79,8 +79,7 @@ class StorageUnavailableError(HomeAssistantError):
     translation_key = "storage_unavailable"
 
 
-# ---------------------------------------------------------------------------
-# Storage root
+# Storage root.
 
 
 def default_root(hass: HomeAssistant) -> Path:
@@ -150,8 +149,7 @@ def file_path(root: Path, stored: StoredFile) -> Path:
     return appliance_dir(root, stored.appliance_id) / stored.filename
 
 
-# ---------------------------------------------------------------------------
-# Type sniffing
+# Type sniffing.
 
 
 def sniff(header: bytes) -> tuple[str, str, str] | None:
@@ -179,8 +177,7 @@ def sniff_path(path: Path) -> tuple[str, str, str]:
     return result
 
 
-# ---------------------------------------------------------------------------
-# Names
+# Names.
 
 
 _UNSAFE = re.compile(r"[^\w.\- ()\[\]]+", re.UNICODE)
@@ -213,8 +210,7 @@ def safe_download_name(original: str, extension: str) -> str:
     return name[:120]
 
 
-# ---------------------------------------------------------------------------
-# Ingest
+# Ingest.
 
 
 def _sha256(path: Path) -> str:
@@ -379,8 +375,7 @@ def read_bytes(path: Path) -> bytes:
     return path.read_bytes()
 
 
-# ---------------------------------------------------------------------------
-# Archives
+# Archives.
 
 
 def archive_name(appliance: Appliance) -> str:
@@ -492,8 +487,7 @@ def temp_archive_path(root: Path) -> Path:
     return tmp_dir / f"archive-{uuid.uuid4().hex}.zip"
 
 
-# ---------------------------------------------------------------------------
-# Async wrappers
+# Async wrappers.
 
 
 async def async_run(hass: HomeAssistant, func: Callable[..., Any], *args: Any) -> Any:

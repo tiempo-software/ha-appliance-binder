@@ -96,7 +96,7 @@ class BinderRuntime:
     is_default_root: bool
     appliances: dict[str, Appliance] = field(default_factory=dict)
 
-    # -- appliances ---------------------------------------------------------
+    # Appliances.
 
     @callback
     def refresh(self) -> None:
@@ -129,7 +129,7 @@ class BinderRuntime:
         area = ar.async_get(hass).async_get_area(appliance.area_id)
         return area.name if area else None
 
-    # -- permissions --------------------------------------------------------
+    # Permissions.
 
     def can_write(self, user: User | None) -> bool:
         """Whether a user may add, change or delete appliances and files."""
@@ -155,7 +155,7 @@ class BinderRuntime:
         if not self.can_write(user):
             raise NotAllowedError
 
-    # -- files --------------------------------------------------------------
+    # Files.
 
     async def async_ingest_upload(
         self,
@@ -284,7 +284,7 @@ class BinderRuntime:
         async_dispatcher_send(hass, SIGNAL_FILES_UPDATED, appliance_id)
         hass.bus.async_fire(EVENT_UPDATED, {"appliance_id": appliance_id})
 
-    # -- maintenance --------------------------------------------------------
+    # Maintenance.
 
     def task(self, task_id: str) -> MaintenanceTask:
         """Return a task or raise UnknownTaskError."""
@@ -424,7 +424,7 @@ class BinderRuntime:
         async_dispatcher_send(hass, SIGNAL_TASKS_UPDATED, appliance_id, added, removed)
         hass.bus.async_fire(EVENT_UPDATED, {"appliance_id": appliance_id})
 
-    # -- serialisation for the panel -----------------------------------------
+    # Serialisation for the panel.
 
     def serialize(self, hass: HomeAssistant, appliance: Appliance) -> dict[str, Any]:
         """JSON view of an appliance for the WebSocket API."""

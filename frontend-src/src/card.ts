@@ -189,7 +189,7 @@ export class ApplianceBinderCard extends LitElement {
     if (!a) {
       return html`<ha-card @click=${this._open}>
         <div class="empty">
-          ${!this._loaded ? "" : this._config.appliance_id ? "This appliance is no longer in the binder." : "Choose an appliance in the card settings."}
+          ${!this._loaded ? "" : this._config.appliance_id ? "This appliance has been deleted." : "Choose an appliance."}
         </div>
       </ha-card>`;
     }
@@ -302,6 +302,6 @@ if (!customElements.get("appliance-binder-card")) {
   window.customCards.push({
     type: "appliance-binder-card",
     name: "Appliance Binder",
-    description: "One appliance's details, warranty and documents. Opens its binder page.",
+    description: "One appliance, with its next maintenance, warranty and files. Tap it to open the appliance.",
   });
 }
