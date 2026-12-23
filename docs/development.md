@@ -66,3 +66,9 @@ The Marketplace catalog is the [hacs/default](https://github.com/hacs/default) r
 Then fork hacs/default, add `tiempo-software/ha-appliance-binder` to the `integration` file in alphabetical order, and open the pull request from a personal account with the template filled in: a link to the latest release and to the passing HACS and hassfest runs. Reviews can take months. Until it is listed, users can add the repository as a custom repository in the Marketplace.
 
 The README is shown inside the Marketplace. Sections between `<!-- ha-marketplace:exclude-start -->` and `<!-- ha-marketplace:exclude-end -->` are left out there, which is how the status note, custom-repository steps and developer sections are kept to GitHub.
+
+The Marketplace ignores GitHub's `#gh-light-mode-only` and `#gh-dark-mode-only` image fragments and shows both images of a pair, so the dark screenshots sit between exclude markers. Installing from the Marketplace starts the config flow at once; no restart is needed.
+
+The Marketplace icon shown before installation comes from the brands site, which syncs `brand/icon.png` from the latest release of every integration in the catalog about once an hour. The brands repository no longer takes pull requests for custom integrations, so there is nothing to submit there; until the catalog lists the integration the Marketplace shows "icon not available".
+
+The catalog submission is https://github.com/hacs/default/pull/17109, opened 2026-12-23.
