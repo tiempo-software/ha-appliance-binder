@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Phases 1 to 4 built, 2026-12-22 to 2026-12-23. Ready to publish once the repository is public, a release is cut and the license is chosen (question 11). See What shipped |
+| **Status** | Phases 1 to 4 built, 2026-12-22 to 2026-12-23. Apache-2.0 licensed. Ready to publish once the repository is public and a release is cut. See What shipped |
 | **Asked for by** | Adrian, 2026-12-22 |
 | **For** | Household admins (add and manage appliances); household members (look things up on phone or wall tablet); automations |
 | **Depends on** | Nothing blocking. Open questions 2, 3, 7 to 11 use their defaults. Target platform: Home Assistant 2026.12 |
@@ -252,7 +252,7 @@ Checked and not affected: money (no payments), email (none sent; notifications a
 8. **Document types.** Manual, receipt, warranty, other? Anything else (service records, installation photos)? Answered by: Adrian. Default: manual, receipt, warranty, service record, other.
 9. **Publish to the Marketplace eventually?** Affects README structure, brand images and category metadata. Answered by: Adrian. Default: build Marketplace-ready, publish after phase 3.
 10. **Signed URL lifetime.** 30 minutes balances convenience with exposure if a link is shared. Answered by: Adrian. Default: 30 minutes.
-11. **License.** Answered by: Adrian. Default: Apache-2.0.
+11. **License.** Answered by Adrian, 2026-12-23: Apache-2.0. `LICENSE` added.
 
 ## Done when
 
@@ -335,7 +335,7 @@ Home Assistant 2026.12 no longer takes `http:` settings from YAML without an in-
 
 **Phase 4, 2026-12-23.** Publishing, checked against the Marketplace guides (integrations, repository structure, releases, catalog, validation, hacs.json, brands, categories and manifest references, read 2026-12-23). Since Home Assistant 2026.3 a custom integration ships its own brand images in `custom_components/<domain>/brand/` and core's `brands` component serves them from there, so nothing goes to the brands repository; the artwork moved from `brands/` into that folder with `icon.png`, `icon@2x.png`, `logo.png`, `logo@2x.png` and a `dark_logo` pair with a white wordmark for dark themes, rendered by `scripts/render_brand.py` from `scripts/brand_icon.svg`. A test fetches each through `/api/brands/integration/appliance_binder/`. `manifest.json` already carried two valid categories (`appliances_cleaning`, `productivity_information.documents_photos`). `hacs.json` is down to the documented keys (`name`, `homeassistant`). The README was rewritten as the user documentation the Marketplace shows (installation, every appliance field, files and limits, where files live, maintenance, entities, actions, card, options, removal, limitations, troubleshooting), with the status note, custom-repository steps and developer sections wrapped in `ha-marketplace:exclude` markers; the developer material moved to `docs/development.md`, which also documents releasing (manifest `version` must equal the release tag, checked by the release workflow, which no longer rewrites the manifest) and the catalog submission steps.
 
-Not done, because each needs a decision or an action by Adrian: the license file (question 11), making the repository public with a description and topics, the first GitHub release, and the hacs/default pull request.
+Later the same day: Apache-2.0 chosen and `LICENSE` added; the repository got its description and topics; the codeowner changed to `@adrian-sanabriadiaz`, the account that owns the organization and authored every commit, so it can open the hacs/default pull request as the repository owner. Still to do by Adrian: make the repository public, publish the first release, open the pull request.
 
 Not yet verified:
 

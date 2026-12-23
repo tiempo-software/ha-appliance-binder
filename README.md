@@ -182,5 +182,5 @@ See [docs/development.md](docs/development.md) for the toolchain, tests, the loc
 
 ## License
 
-To be decided. Apache-2.0 is the proposed default, matching Home Assistant.
+[Apache-2.0](LICENSE), the same license as Home Assistant and the bundled PDF.js.
 <!-- ha-marketplace:exclude-end -->
