@@ -1,0 +1,25 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  zip:
+    name: Attach integration zip
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stamp the release version into the manifest
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib
+          p = pathlib.Path("custom_components/appliance_binder/manifest.json")
+          m = json.loads(p.read_text())
+          m["version"] = os.environ["GITHUB_REF_NAME"].lstrip("v")
+          p.write_text(json.dumps(m, indent=2) + "\n")
+          PY
+      - run: cd custom_components/appliance_binder && zip -r ../../appliance_binder.zip .
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: appliance_binder.zip

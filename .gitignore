@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Frontend toolchain (the built output in custom_components/appliance_binder/frontend/ is committed)
+frontend-src/node_modules/
+frontend-src/dist/
+
+# Local Home Assistant used for smoke tests
+.ha-config/
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/

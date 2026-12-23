@@ -1,0 +1,22 @@
+{
+  "entity": {
+    "sensor": {
+      "warranty_end": { "default": "mdi:shield-check-outline" },
+      "warranty_days_left": { "default": "mdi:calendar-clock-outline" },
+      "appliance_count": { "default": "mdi:book-open-variant-outline" },
+      "warranties_expiring_soon": { "default": "mdi:shield-alert-outline" }
+    },
+    "binary_sensor": {
+      "under_warranty": {
+        "default": "mdi:shield-off-outline",
+        "state": { "on": "mdi:shield-check" }
+      }
+    },
+    "date": {
+      "purchase_date": { "default": "mdi:cart-outline" }
+    },
+    "image": {
+      "photo": { "default": "mdi:image-outline" }
+    }
+  }
+}

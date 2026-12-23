@@ -1,0 +1,637 @@
+import { LitElement, css, html, nothing } from "lit";
+import { customElement, property, state } from "lit/decorators.js";
+import {
+  deleteFile,
+  fetchAppliances,
+  fetchConfig,
+  signArchive,
+  signFile,
+  subscribeUpdates,
+  uploadFile,
+} from "./api";
+import "./pdf-viewer";
+import type { Appliance, BinderConfig, HomeAssistant, PanelInfo, Route, StoredFile } from "./types";
+
+const DOCUMENT_TYPES: Record<string, string> = {
+  manual: "Manual",
+  receipt: "Receipt",
+  warranty: "Warranty",
+  service_record: "Service record",
+  other: "Document",
+};
+
+const formatBytes = (n: number) =>
+  n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+
+const formatDate = (iso: string | null, language: string) =>
+  iso ? new Date(`${iso}T00:00:00`).toLocaleDateString(language, { year: "numeric", month: "short", day: "numeric" }) : "";
+
+function warrantyText(a: Appliance): string {
+  if (a.warranty_days_left === null || a.warranty_end === null) return "";
+  if (a.warranty_days_left < 0) return `Warranty ended ${Math.abs(a.warranty_days_left)} days ago`;
+  if (a.warranty_days_left === 0) return "Warranty ends today";
+  return `Warranty ends in ${a.warranty_days_left} days`;
+}
+
+@customElement("appliance-binder-panel")
+export class ApplianceBinderPanel extends LitElement {
+  @property({ attribute: false }) hass!: HomeAssistant;
+  @property({ type: Boolean }) narrow = false;
+  @property({ attribute: false }) route!: Route;
+  @property({ attribute: false }) panel!: PanelInfo;
+
+  @state() private _appliances: Appliance[] = [];
+  @state() private _config: BinderConfig | null = null;
+  @state() private _selectedId: string | null = null;
+  @state() private _search = "";
+  @state() private _viewer: { file: StoredFile; url: string; downloadUrl: string } | null = null;
+  @state() private _photoUrls = new Map<string, string>();
+  @state() private _busy = "";
+  @state() private _error = "";
+  @state() private _uploadType = "manual";
+
+  private _unsubscribe?: Promise<() => void>;
+  private _loaded = false;
+
+  static styles = css`
+    :host {
+      display: block;
+      height: 100vh;
+      height: 100dvh;
+      background: var(--primary-background-color);
+      color: var(--primary-text-color);
+      font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif);
+    }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      height: 56px;
+      padding: 0 16px;
+      background: var(--app-header-background-color, var(--primary-color));
+      color: var(--app-header-text-color, var(--text-primary-color, white));
+    }
+    header h1 {
+      font-size: 20px;
+      font-weight: 400;
+      margin: 0;
+      flex: 1;
+    }
+    header input {
+      font: inherit;
+      padding: 6px 10px;
+      border-radius: 4px;
+      border: none;
+      min-width: 0;
+      width: 220px;
+    }
+    .body {
+      display: flex;
+      height: calc(100% - 56px);
+    }
+    nav {
+      width: 280px;
+      flex: none;
+      overflow: auto;
+      border-right: 1px solid var(--divider-color);
+      background: var(--card-background-color);
+    }
+    :host([narrow]) nav {
+      width: 100%;
+      border-right: none;
+    }
+    nav h2 {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--secondary-text-color);
+      margin: 16px 16px 4px;
+    }
+    nav button {
+      display: flex;
+      justify-content: space-between;
+      width: 100%;
+      text-align: left;
+      font: inherit;
+      color: inherit;
+      background: none;
+      border: none;
+      padding: 10px 16px;
+      cursor: pointer;
+    }
+    nav button:hover {
+      background: var(--secondary-background-color);
+    }
+    nav button[aria-current="true"] {
+      background: var(--secondary-background-color);
+      font-weight: 500;
+    }
+    nav .due {
+      color: var(--warning-color, #c77700);
+      font-size: 12px;
+    }
+    main {
+      flex: 1;
+      overflow: auto;
+      padding: 24px;
+      max-width: 900px;
+    }
+    .empty {
+      padding: 48px 24px;
+      color: var(--secondary-text-color);
+      text-align: center;
+    }
+    .back {
+      font: inherit;
+      color: var(--primary-color);
+      background: none;
+      border: none;
+      padding: 0;
+      margin-bottom: 12px;
+      cursor: pointer;
+    }
+    main h1 {
+      font-size: 24px;
+      font-weight: 400;
+      margin: 0 0 4px;
+    }
+    .subtitle {
+      color: var(--secondary-text-color);
+      margin-bottom: 16px;
+    }
+    dl {
+      display: grid;
+      grid-template-columns: max-content 1fr;
+      gap: 6px 16px;
+      margin: 0 0 24px;
+    }
+    dt {
+      color: var(--secondary-text-color);
+    }
+    dd {
+      margin: 0;
+    }
+    section {
+      margin-bottom: 28px;
+    }
+    section h2 {
+      font-size: 16px;
+      font-weight: 500;
+      margin: 0 0 8px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    section h2 .spacer {
+      flex: 1;
+    }
+    .actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    button.action, label.action, a.action, select.action {
+      font: inherit;
+      color: var(--primary-color);
+      background: none;
+      border: 1px solid var(--primary-color);
+      border-radius: 4px;
+      padding: 6px 12px;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    button.quiet {
+      font: inherit;
+      color: var(--secondary-text-color);
+      background: none;
+      border: none;
+      padding: 4px 8px;
+      cursor: pointer;
+    }
+    button.quiet.danger:hover {
+      color: var(--error-color);
+    }
+    label.action input {
+      display: none;
+    }
+    .doc {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 0;
+      border-top: 1px solid var(--divider-color);
+    }
+    .doc:last-child {
+      border-bottom: 1px solid var(--divider-color);
+    }
+    .doc .name {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .doc .meta {
+      color: var(--secondary-text-color);
+      font-size: 13px;
+    }
+    .photos {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+      gap: 12px;
+    }
+    .photo {
+      position: relative;
+      aspect-ratio: 1;
+      overflow: hidden;
+      border-radius: 4px;
+      background: var(--secondary-background-color);
+    }
+    .photo img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      cursor: pointer;
+      display: block;
+    }
+    .photo button {
+      position: absolute;
+      right: 4px;
+      top: 4px;
+      font: inherit;
+      font-size: 12px;
+      background: rgba(0, 0, 0, 0.6);
+      color: white;
+      border: none;
+      border-radius: 4px;
+      padding: 2px 6px;
+      cursor: pointer;
+    }
+    .overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      background: var(--primary-background-color);
+    }
+    .overlay.image {
+      display: flex;
+      flex-direction: column;
+      background: rgba(0, 0, 0, 0.92);
+      color: white;
+    }
+    .overlay.image .bar {
+      display: flex;
+      gap: 12px;
+      padding: 12px 16px;
+      align-items: center;
+    }
+    .overlay.image .bar span {
+      flex: 1;
+    }
+    .overlay.image .bar button, .overlay.image .bar a {
+      font: inherit;
+      color: white;
+      background: none;
+      border: 1px solid rgba(255, 255, 255, 0.5);
+      border-radius: 4px;
+      padding: 4px 10px;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .overlay.image img {
+      flex: 1;
+      min-height: 0;
+      object-fit: contain;
+      width: 100%;
+    }
+    .note {
+      padding: 8px 12px;
+      border-radius: 4px;
+      margin-bottom: 16px;
+      background: var(--secondary-background-color);
+    }
+    .note.error {
+      color: var(--error-color);
+    }
+    pre.notes {
+      white-space: pre-wrap;
+      font: inherit;
+      margin: 0;
+    }
+  `;
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    this.toggleAttribute("narrow", this.narrow);
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    void this._unsubscribe?.then((unsub) => unsub());
+    this._unsubscribe = undefined;
+    this._loaded = false;
+  }
+
+  protected willUpdate(changed: Map<string, unknown>): void {
+    if (changed.has("narrow")) this.toggleAttribute("narrow", this.narrow);
+    if (changed.has("hass") && this.hass && !this._loaded) {
+      this._loaded = true;
+      void this._refresh();
+      this._unsubscribe = subscribeUpdates(this.hass, () => void this._refresh());
+    }
+    if (changed.has("route") && this.route) {
+      const id = this.route.path.split("/").filter(Boolean)[0] ?? null;
+      if (id !== this._selectedId) this._selectedId = id;
+    }
+  }
+
+  private async _refresh(): Promise<void> {
+    try {
+      const [config, appliances] = await Promise.all([fetchConfig(this.hass), fetchAppliances(this.hass)]);
+      this._config = config;
+      this._appliances = appliances;
+      this._error = "";
+      void this._loadThumbnails();
+    } catch (err) {
+      this._error = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  private async _loadThumbnails(): Promise<void> {
+    const selected = this._selected;
+    if (!selected) return;
+    const urls = new Map(this._photoUrls);
+    for (const photo of selected.files.filter((f) => f.kind === "photo")) {
+      if (!urls.has(photo.file_id)) {
+        const { url } = await signFile(this.hass, photo.file_id);
+        urls.set(photo.file_id, this.hass.hassUrl(url));
+      }
+    }
+    this._photoUrls = urls;
+  }
+
+  private get _selected(): Appliance | null {
+    return this._appliances.find((a) => a.appliance_id === this._selectedId) ?? null;
+  }
+
+  private _select(id: string | null): void {
+    this._selectedId = id;
+    this._photoUrls = new Map();
+    const path = id ? `/${this.panel.url_path}/${id}` : `/${this.panel.url_path}`;
+    history.pushState(null, "", path);
+    window.dispatchEvent(new CustomEvent("location-changed"));
+    void this._loadThumbnails();
+  }
+
+  private async _open(file: StoredFile): Promise<void> {
+    const [inline, download] = await Promise.all([
+      signFile(this.hass, file.file_id),
+      signFile(this.hass, file.file_id, true),
+    ]);
+    this._viewer = {
+      file,
+      url: this.hass.hassUrl(inline.url),
+      downloadUrl: this.hass.hassUrl(download.url),
+    };
+  }
+
+  private async _download(file: StoredFile): Promise<void> {
+    const { url } = await signFile(this.hass, file.file_id, true);
+    this._navigate(this.hass.hassUrl(url));
+  }
+
+  private async _downloadAll(appliance: Appliance): Promise<void> {
+    const { url } = await signArchive(this.hass, appliance.appliance_id);
+    this._navigate(this.hass.hassUrl(url));
+  }
+
+  private _navigate(url: string): void {
+    const a = document.createElement("a");
+    a.href = url;
+    a.rel = "noopener";
+    a.download = "";
+    a.click();
+  }
+
+  private async _delete(file: StoredFile): Promise<void> {
+    const label = file.kind === "photo" ? "this photo" : `"${file.original_name}"`;
+    if (!confirm(`Delete ${label}? This cannot be undone.`)) return;
+    try {
+      await deleteFile(this.hass, file.file_id);
+      await this._refresh();
+    } catch (err) {
+      this._error = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  private async _upload(event: Event, documentType: string): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const appliance = this._selected;
+    const files = input.files;
+    if (!appliance || !files?.length) return;
+    this._error = "";
+    try {
+      for (const file of Array.from(files)) {
+        this._busy = `Uploading ${file.name}…`;
+        await uploadFile(this.hass, appliance.appliance_id, file, documentType);
+      }
+      await this._refresh();
+    } catch (err) {
+      this._error = err instanceof Error ? err.message : String(err);
+    } finally {
+      this._busy = "";
+      input.value = "";
+    }
+  }
+
+  private get _filtered(): Appliance[] {
+    const q = this._search.trim().toLowerCase();
+    if (!q) return this._appliances;
+    return this._appliances.filter((a) =>
+      [a.name, a.manufacturer, a.model, a.model_id, a.serial_number, a.area_name, a.category]
+        .filter(Boolean)
+        .some((v) => (v as string).toLowerCase().includes(q)),
+    );
+  }
+
+  protected render() {
+    const selected = this._selected;
+    const showList = !this.narrow || !selected;
+    const showDetail = !this.narrow || !!selected;
+    return html`
+      <header>
+        ${this.narrow && !selected
+          ? html`<ha-menu-button .hass=${this.hass} .narrow=${this.narrow}></ha-menu-button>`
+          : nothing}
+        <h1>Appliance Binder</h1>
+        ${showList
+          ? html`<input
+              type="search"
+              placeholder="Search"
+              aria-label="Search appliances"
+              .value=${this._search}
+              @input=${(e: Event) => { this._search = (e.target as HTMLInputElement).value; }}
+            />`
+          : nothing}
+      </header>
+      <div class="body">
+        ${showList ? this._renderList() : nothing}
+        ${showDetail ? this._renderDetail(selected) : nothing}
+      </div>
+      ${this._viewer ? this._renderViewer(this._viewer) : nothing}
+    `;
+  }
+
+  private _renderList() {
+    const groups = new Map<string, Appliance[]>();
+    for (const a of this._filtered) {
+      const key = a.area_name ?? "No area";
+      groups.set(key, [...(groups.get(key) ?? []), a]);
+    }
+    if (!this._appliances.length) {
+      return html`<nav>
+        <div class="empty">
+          No appliances yet.<br />Add one in Settings, Devices &amp; services, Appliance Binder.
+        </div>
+      </nav>`;
+    }
+    return html`<nav>
+      ${[...groups.entries()]
+        .sort(([a], [b]) => (a === "No area" ? 1 : b === "No area" ? -1 : a.localeCompare(b)))
+        .map(
+          ([area, items]) => html`
+            <h2>${area}</h2>
+            ${items.map(
+              (a) => html`
+                <button aria-current=${a.appliance_id === this._selectedId} @click=${() => this._select(a.appliance_id)}>
+                  <span>${a.name}</span>
+                  ${a.warranty_days_left !== null && a.warranty_days_left >= 0 && a.warranty_days_left <= 30
+                    ? html`<span class="due">Warranty ending</span>`
+                    : nothing}
+                </button>
+              `,
+            )}
+          `,
+        )}
+    </nav>`;
+  }
+
+  private _renderDetail(a: Appliance | null) {
+    if (!a) {
+      return html`<main>
+        <div class="empty">${this._appliances.length ? "Select an appliance." : ""}</div>
+      </main>`;
+    }
+    const canWrite = this._config?.can_write ?? false;
+    const docs = a.files.filter((f) => f.kind === "document");
+    const photos = a.files.filter((f) => f.kind === "photo");
+    const lang = this.hass.language;
+    const model = [a.manufacturer, a.model].filter(Boolean).join(" ");
+    return html`<main>
+      ${this.narrow ? html`<button class="back" @click=${() => this._select(null)}>‹ All appliances</button>` : nothing}
+      ${this._error ? html`<div class="note error">${this._error}</div>` : nothing}
+      ${this._busy ? html`<div class="note">${this._busy}</div>` : nothing}
+      <h1>${a.name}</h1>
+      <div class="subtitle">${[model, a.area_name].filter(Boolean).join(" · ")}</div>
+      <dl>
+        ${a.model_id ? html`<dt>Model number</dt><dd>${a.model_id}</dd>` : nothing}
+        ${a.serial_number ? html`<dt>Serial number</dt><dd>${a.serial_number}</dd>` : nothing}
+        ${a.purchase_date
+          ? html`<dt>Purchased</dt><dd>${formatDate(a.purchase_date, lang)}${a.retailer ? ` from ${a.retailer}` : ""}${
+              a.purchase_price !== null ? ` for ${a.purchase_price.toLocaleString(lang)}` : ""
+            }</dd>`
+          : nothing}
+        ${a.warranty_end
+          ? html`<dt>Warranty</dt><dd>${formatDate(a.warranty_end, lang)}. ${warrantyText(a)}</dd>`
+          : nothing}
+      </dl>
+      ${a.notes ? html`<section><h2>Notes</h2><pre class="notes">${a.notes}</pre></section>` : nothing}
+
+      <section>
+        <h2>
+          Documents
+          <span class="spacer"></span>
+          ${canWrite
+            ? html`
+                <select class="action" .value=${this._uploadType} @change=${(e: Event) => { this._uploadType = (e.target as HTMLSelectElement).value; }}>
+                  ${Object.entries(DOCUMENT_TYPES).map(([k, v]) => html`<option value=${k}>${v}</option>`)}
+                </select>
+                <label class="action">Upload PDF<input type="file" accept=".pdf,application/pdf" multiple @change=${(e: Event) => this._upload(e, this._uploadType)} /></label>
+              `
+            : nothing}
+          ${a.files.length ? html`<button class="action" @click=${() => this._downloadAll(a)}>Download all</button>` : nothing}
+        </h2>
+        ${docs.length
+          ? docs.map(
+              (f) => html`
+                <div class="doc">
+                  <span class="name" title=${f.original_name}>${f.original_name}</span>
+                  <span class="meta">${DOCUMENT_TYPES[f.document_type ?? "other"]} · ${formatBytes(f.size)}</span>
+                  <button class="quiet" @click=${() => this._open(f)}>Open</button>
+                  <button class="quiet" @click=${() => this._download(f)}>Download</button>
+                  ${canWrite ? html`<button class="quiet danger" @click=${() => this._delete(f)}>Delete</button>` : nothing}
+                </div>
+              `,
+            )
+          : html`<div class="meta" style="color: var(--secondary-text-color)">No documents.</div>`}
+      </section>
+
+      <section>
+        <h2>
+          Photos
+          <span class="spacer"></span>
+          ${canWrite
+            ? html`
+                <label class="action">Add photo<input type="file" accept="image/*" multiple @change=${(e: Event) => this._upload(e, "other")} /></label>
+                <label class="action">Take picture<input type="file" accept="image/*" capture="environment" @change=${(e: Event) => this._upload(e, "other")} /></label>
+              `
+            : nothing}
+        </h2>
+        ${photos.length
+          ? html`<div class="photos">
+              ${photos.map(
+                (f) => html`
+                  <div class="photo">
+                    ${this._photoUrls.has(f.file_id)
+                      ? html`<img src=${this._photoUrls.get(f.file_id)!} alt=${f.original_name} loading="lazy" @click=${() => this._open(f)} />`
+                      : nothing}
+                    ${canWrite ? html`<button @click=${() => this._delete(f)}>Delete</button>` : nothing}
+                  </div>
+                `,
+              )}
+            </div>`
+          : html`<div style="color: var(--secondary-text-color)">No photos.</div>`}
+      </section>
+    </main>`;
+  }
+
+  private _renderViewer(viewer: { file: StoredFile; url: string; downloadUrl: string }) {
+    const staticUrl = this.panel.config?.static_url ?? "/appliance_binder_static";
+    if (viewer.file.kind === "document") {
+      return html`<div class="overlay">
+        <ab-pdf-viewer
+          .src=${viewer.url}
+          .staticUrl=${staticUrl}
+          .fileName=${viewer.file.original_name}
+          .downloadUrl=${viewer.downloadUrl}
+          @close=${() => { this._viewer = null; }}
+        ></ab-pdf-viewer>
+      </div>`;
+    }
+    return html`<div class="overlay image">
+      <div class="bar">
+        <button @click=${() => { this._viewer = null; }}>Close</button>
+        <span>${viewer.file.original_name}</span>
+        <a href=${viewer.downloadUrl} download=${viewer.file.original_name}>Download</a>
+      </div>
+      <img src=${viewer.url} alt=${viewer.file.original_name} />
+    </div>`;
+  }
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "appliance-binder-panel": ApplianceBinderPanel;
+  }
+}

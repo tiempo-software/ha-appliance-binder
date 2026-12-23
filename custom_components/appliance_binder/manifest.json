@@ -1,0 +1,16 @@
+{
+  "domain": "appliance_binder",
+  "name": "Appliance Binder",
+  "after_dependencies": ["media_source"],
+  "categories": ["appliances_cleaning", "productivity_information.documents_photos"],
+  "codeowners": ["@sigmaenigma"],
+  "config_flow": true,
+  "dependencies": ["http", "file_upload", "frontend", "panel_custom", "websocket_api"],
+  "documentation": "https://github.com/tiempo-software/ha-appliance-binder",
+  "integration_type": "hub",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/tiempo-software/ha-appliance-binder/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

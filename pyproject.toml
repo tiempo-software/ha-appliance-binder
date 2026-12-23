@@ -1,0 +1,78 @@
+[project]
+name = "ha-appliance-binder"
+version = "0.1.0"
+description = "Home Assistant integration that stores manuals, photos, warranty and maintenance data for appliances without a network connection."
+requires-python = ">=3.14.2"
+readme = "README.md"
+
+[dependency-groups]
+dev = [
+  "homeassistant==2026.12.3",
+  "pytest-homeassistant==2026.12.3",
+  "home-assistant-frontend==20261125.7",
+  "pytest-cov==7.1.0",
+  "pytest-timeout==2.4.0",
+  "pytest-unordered==0.8.0",
+  "mypy==2.4.1",
+  "ruff==0.17.8",
+  "prek==0.5.11",
+  "pillow",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+# Let Home Assistant install its httpx alias before respx is imported.
+addopts = "-p no:respx --timeout=30"
+pythonpath = ["."]
+testpaths = ["tests"]
+norecursedirs = [".git", "testing_config", "frontend-src", ".venv"]
+
+[tool.coverage.run]
+source = ["custom_components/appliance_binder"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+exclude_also = ["if TYPE_CHECKING:", "@overload"]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 88
+extend-exclude = ["frontend-src", ".venv"]
+
+[tool.ruff.lint]
+select = [
+  "A", "ASYNC", "B", "C4", "D", "E", "F", "I", "ICN", "N", "PGH", "PIE", "PL",
+  "PT", "RET", "RUF", "S", "SIM", "T20", "TID", "TRY", "UP", "W",
+]
+ignore = [
+  "D203", "D213",           # incompatible docstring styles; HA uses D212 and D211
+  "PLR0913",                # many arguments is normal for entity constructors
+  "PLR2004",                # magic values in validation code are fine
+  "TRY003",                 # long exception messages
+  "S101",                   # assert is used in tests
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D", "S", "PLR", "SLF001", "ARG001", "E501"]
+
+[tool.ruff.lint.isort]
+force-sort-within-sections = true
+known-first-party = ["custom_components.appliance_binder", "tests"]
+combine-as-imports = true
+
+[tool.ruff.lint.pydocstyle]
+convention = "pep257"
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+warn_unreachable = true
+show_error_codes = true
+plugins = []
+files = ["custom_components/appliance_binder"]
+
+[[tool.mypy.overrides]]
+module = ["PIL.*", "pillow_heif"]
+ignore_missing_imports = true

@@ -1,0 +1,431 @@
+"""File storage: location, validation, image processing, archives.
+
+Everything in this module that touches the disk is synchronous and must be run
+in the executor. The async wrappers at the bottom do that.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import tempfile
+from typing import Any
+import unicodedata
+import uuid
+import zipfile
+
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+
+from .const import (
+    DOMAIN,
+    IMAGE_JPEG_QUALITY,
+    IMAGE_MAX_EDGE,
+    MAX_IMAGE_BYTES,
+    MAX_PDF_BYTES,
+    STORAGE_SUBDIR,
+)
+from .models import Appliance, StoredFile, utcnow_iso
+
+TMP_DIRNAME = ".tmp"
+SNIFF_BYTES = 32
+_CHUNK = 64 * 1024
+
+# (content type, extension on disk, kind)
+_PDF = ("application/pdf", "pdf", "document")
+_JPEG = ("image/jpeg", "jpg", "photo")
+_PNG = ("image/png", "png", "photo")
+_WEBP = ("image/webp", "webp", "photo")
+_HEIC = ("image/heic", "heic", "photo")
+
+MAX_BYTES_BY_KIND = {"document": MAX_PDF_BYTES, "photo": MAX_IMAGE_BYTES}
+
+
+class UnsupportedFileTypeError(HomeAssistantError):
+    """The upload is not a PDF, JPEG, PNG, WebP or HEIC."""
+
+    translation_domain = DOMAIN
+    translation_key = "unsupported_file_type"
+
+
+class UploadTooLargeError(HomeAssistantError):
+    """The upload exceeds the size limit for its type."""
+
+    translation_domain = DOMAIN
+    translation_key = "file_too_large"
+
+
+class InvalidStorageDirError(HomeAssistantError):
+    """The chosen storage directory is outside the allowed locations."""
+
+    translation_domain = DOMAIN
+    translation_key = "invalid_storage_dir"
+
+
+class StorageUnavailableError(HomeAssistantError):
+    """The storage root does not exist (for example an unmounted NAS)."""
+
+    translation_domain = DOMAIN
+    translation_key = "storage_unavailable"
+
+
+# ---------------------------------------------------------------------------
+# Storage root
+
+
+def default_root(hass: HomeAssistant) -> Path:
+    """Default storage root: appliance_binder/ inside the local media directory."""
+    media_dir = hass.config.media_dirs.get("local") or hass.config.path("media")
+    return Path(media_dir) / STORAGE_SUBDIR
+
+
+def allowed_parents(hass: HomeAssistant) -> list[Path]:
+    """Directories a custom storage root may live under."""
+    parents = [Path(p) for p in hass.config.media_dirs.values()]
+    parents.append(Path(hass.config.path()))
+    return parents
+
+
+def validate_storage_dir(hass: HomeAssistant, value: str) -> Path:
+    """Check a user-chosen storage directory. Blocking: resolves symlinks."""
+    candidate = Path(value).expanduser()
+    if not candidate.is_absolute():
+        raise InvalidStorageDirError(f"{value} is not an absolute path")
+    resolved = candidate.resolve()
+    for parent in allowed_parents(hass):
+        try:
+            resolved.relative_to(parent.resolve())
+        except ValueError:
+            continue
+        return resolved
+    raise InvalidStorageDirError(f"{value} is outside the media and config directories")
+
+
+def resolve_root(hass: HomeAssistant, options: dict[str, Any] | Any) -> Path:
+    """Return the storage root for the given options (no disk access)."""
+    from .const import OPT_STORAGE_DIR  # noqa: PLC0415
+
+    custom = options.get(OPT_STORAGE_DIR)
+    if custom:
+        return Path(custom)
+    return default_root(hass)
+
+
+def ensure_root(root: Path, *, create: bool) -> None:
+    """Make sure the root exists. Blocking.
+
+    The default root is created on demand. A user-chosen root is never created,
+    because a missing folder usually means a network share is not mounted and
+    creating a local folder there would silently split the data.
+    """
+    if root.is_dir():
+        (root / TMP_DIRNAME).mkdir(exist_ok=True)
+        return
+    if not create:
+        raise StorageUnavailableError(f"{root} does not exist")
+    (root / TMP_DIRNAME).mkdir(parents=True, exist_ok=True)
+
+
+def appliance_dir(root: Path, appliance_id: str) -> Path:
+    """Folder for one appliance. appliance_id is a ULID we generated, never input."""
+    if not re.fullmatch(r"[0-9A-Za-z]{10,32}", appliance_id):
+        raise ValueError("invalid appliance id")
+    return root / appliance_id
+
+
+def file_path(root: Path, stored: StoredFile) -> Path:
+    """Path of a stored file on disk."""
+    return appliance_dir(root, stored.appliance_id) / stored.filename
+
+
+# ---------------------------------------------------------------------------
+# Type sniffing
+
+
+def sniff(header: bytes) -> tuple[str, str, str] | None:
+    """Identify a file by its first bytes. Returns (content type, ext, kind)."""
+    if header.startswith(b"%PDF-"):
+        return _PDF
+    if header.startswith(b"\xff\xd8\xff"):
+        return _JPEG
+    if header.startswith(b"\x89PNG\r\n\x1a\n"):
+        return _PNG
+    if header[:4] == b"RIFF" and header[8:12] == b"WEBP":
+        return _WEBP
+    if header[4:8] == b"ftyp" and header[8:12] in (
+        b"heic",
+        b"heix",
+        b"hevc",
+        b"hevx",
+        b"heim",
+        b"heis",
+        b"mif1",
+        b"msf1",
+    ):
+        return _HEIC
+    return None
+
+
+def sniff_path(path: Path) -> tuple[str, str, str]:
+    """Sniff a file on disk, raising UnsupportedFileType when unknown. Blocking."""
+    with path.open("rb") as handle:
+        header = handle.read(SNIFF_BYTES)
+    result = sniff(header)
+    if result is None:
+        raise UnsupportedFileTypeError("file type not recognised")
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Names
+
+
+_UNSAFE = re.compile(r"[^\w.\- ()\[\]]+", re.UNICODE)
+
+
+def safe_download_name(original: str, extension: str) -> str:
+    """Return a filename safe to put in a Content-Disposition header."""
+    name = unicodedata.normalize("NFKC", original or "")
+    name = name.replace("\\", "/").rsplit("/", 1)[-1]
+    name = "".join(ch for ch in name if ch.isprintable() and ch not in '"\r\n')
+    name = _UNSAFE.sub("_", name).strip(" .")
+    if not name:
+        name = "file"
+    _stem, dot, ext = name.rpartition(".")
+    if not dot or ext.lower() != extension:
+        name = f"{name}.{extension}"
+    return name[:120]
+
+
+# ---------------------------------------------------------------------------
+# Ingest
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        while chunk := handle.read(_CHUNK):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _process_image(
+    src: Path, dst: Path, content_type: str
+) -> tuple[str, str, int, int]:
+    """Re-encode an image: apply EXIF orientation, drop metadata, downscale.
+
+    Returns (content type, extension, width, height). Blocking.
+    """
+    from PIL import Image, ImageOps  # noqa: PLC0415
+
+    if content_type == "image/heic":
+        try:
+            from pillow_heif import register_heif_opener  # noqa: PLC0415
+        except ImportError as err:
+            raise UnsupportedFileTypeError("HEIC support is not installed") from err
+        register_heif_opener()
+
+    with Image.open(src) as opened:
+        image: Image.Image = ImageOps.exif_transpose(opened) or opened
+        image.thumbnail((IMAGE_MAX_EDGE, IMAGE_MAX_EDGE))
+        has_alpha = image.mode in ("RGBA", "LA") or (
+            image.mode == "P" and "transparency" in image.info
+        )
+        if has_alpha:
+            clean = Image.new("RGBA", image.size)
+            clean.paste(image.convert("RGBA"))
+            clean.save(dst, format="PNG", optimize=True)
+            return "image/png", "png", clean.width, clean.height
+        clean = Image.new("RGB", image.size)
+        clean.paste(image.convert("RGB"))
+        clean.save(dst, format="JPEG", quality=IMAGE_JPEG_QUALITY, optimize=True)
+        return "image/jpeg", "jpg", clean.width, clean.height
+
+
+def ingest_file(
+    root: Path,
+    appliance_id: str,
+    src: Path,
+    original_name: str,
+    document_type: str | None,
+) -> StoredFile:
+    """Validate a file already on disk and move it into storage. Blocking.
+
+    The source is consumed: it is moved or re-encoded, then removed.
+    """
+    try:
+        content_type, extension, kind = sniff_path(src)
+        size = src.stat().st_size
+        if size > MAX_BYTES_BY_KIND[kind]:
+            raise UploadTooLargeError(f"{size} bytes exceeds the limit for {kind}s")
+    except HomeAssistantError:
+        src.unlink(missing_ok=True)
+        raise
+
+    target_dir = appliance_dir(root, appliance_id)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    tmp_dir = root / TMP_DIRNAME
+    tmp_dir.mkdir(exist_ok=True)
+    file_id = uuid.uuid4().hex
+    width = height = None
+
+    staged = tmp_dir / f"{file_id}.staged"
+    try:
+        if kind == "photo":
+            content_type, extension, width, height = _process_image(
+                src, staged, content_type
+            )
+        else:
+            shutil.copyfile(src, staged)
+        final = target_dir / f"{file_id}.{extension}"
+        os.replace(staged, final)
+    finally:
+        staged.unlink(missing_ok=True)
+        src.unlink(missing_ok=True)
+
+    return StoredFile(
+        file_id=file_id,
+        appliance_id=appliance_id,
+        kind=kind,
+        document_type=document_type if kind == "document" else None,
+        original_name=(original_name or "")[:255],
+        content_type=content_type,
+        extension=extension,
+        size=final.stat().st_size,
+        sha256=_sha256(final),
+        uploaded_at=utcnow_iso(),
+        width=width,
+        height=height,
+    )
+
+
+def new_temp_path(root: Path) -> Path:
+    """Return a fresh temp path in the storage root for a streaming upload."""
+    tmp_dir = root / TMP_DIRNAME
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    return tmp_dir / f"upload-{uuid.uuid4().hex}"
+
+
+def delete_file(root: Path, stored: StoredFile) -> None:
+    """Remove a stored file from disk. Blocking."""
+    file_path(root, stored).unlink(missing_ok=True)
+
+
+def delete_appliance_dir(root: Path, appliance_id: str) -> None:
+    """Remove an appliance's folder and everything in it. Blocking."""
+    shutil.rmtree(appliance_dir(root, appliance_id), ignore_errors=True)
+
+
+def remove_root_if_empty(root: Path) -> None:
+    """Drop the scratch folder, then the root itself if nothing else is in it.
+
+    Called when the integration is removed. Anything the user put in the
+    folder by hand stays, so only an empty root is removed. Blocking.
+    """
+    shutil.rmtree(root / TMP_DIRNAME, ignore_errors=True)
+    try:
+        root.rmdir()
+    except OSError:
+        return
+
+
+def read_bytes(path: Path) -> bytes:
+    """Read a whole file. Blocking."""
+    return path.read_bytes()
+
+
+# ---------------------------------------------------------------------------
+# Archives
+
+
+def archive_name(appliance: Appliance) -> str:
+    """Filename for an appliance's ZIP download."""
+    flat = appliance.name.replace("/", "_").replace("\\", "_")
+    return safe_download_name(flat, "zip")
+
+
+def build_archive(root: Path, appliance: Appliance, dst: Path) -> None:
+    """Write a ZIP with every file of an appliance plus appliance.json. Blocking."""
+    metadata: dict[str, Any] = {
+        "appliance_id": appliance.appliance_id,
+        "name": appliance.name,
+        "category": appliance.category,
+        "manufacturer": appliance.manufacturer,
+        "model": appliance.model,
+        "model_id": appliance.model_id,
+        "serial_number": appliance.serial_number,
+        "purchase_date": appliance.purchase_date.isoformat()
+        if appliance.purchase_date
+        else None,
+        "purchase_price": appliance.purchase_price,
+        "retailer": appliance.retailer,
+        "warranty_months": appliance.warranty_months,
+        "warranty_end": appliance.warranty_end.isoformat()
+        if appliance.warranty_end
+        else None,
+        "notes": appliance.notes,
+        "files": [],
+    }
+    used: set[str] = set()
+    with zipfile.ZipFile(dst, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for stored in appliance.files:
+            name = safe_download_name(stored.original_name, stored.extension)
+            base, dot, ext = name.rpartition(".")
+            counter = 1
+            while name in used:
+                counter += 1
+                name = f"{base}-{counter}{dot}{ext}"
+            used.add(name)
+            src = file_path(root, stored)
+            if src.is_file():
+                archive.write(src, arcname=name)
+            metadata["files"].append(
+                {
+                    "file": name,
+                    "kind": stored.kind,
+                    "document_type": stored.document_type,
+                    "original_name": stored.original_name,
+                    "uploaded_at": stored.uploaded_at,
+                    "sha256": stored.sha256,
+                }
+            )
+        archive.writestr("appliance.json", json.dumps(metadata, indent=2))
+
+
+def iter_file_chunks(path: Path) -> Iterator[bytes]:
+    """Yield a file in chunks. Blocking per chunk."""
+    with path.open("rb") as handle:
+        while chunk := handle.read(_CHUNK):
+            yield chunk
+
+
+def temp_archive_path() -> Path:
+    """Return a temp path for building an archive."""
+    handle, name = tempfile.mkstemp(prefix="appliance_binder_", suffix=".zip")
+    os.close(handle)
+    return Path(name)
+
+
+# ---------------------------------------------------------------------------
+# Async wrappers
+
+
+async def async_run(hass: HomeAssistant, func: Callable[..., Any], *args: Any) -> Any:
+    """Run a blocking file function in the executor."""
+    return await hass.async_add_executor_job(func, *args)
+
+
+def write_bytes(path: Path, data: bytes) -> None:
+    """Write bytes to a path. Blocking. Used by tests and the image pipeline."""
+    path.write_bytes(data)
+
+
+def bytes_io(data: bytes) -> io.BytesIO:
+    """Wrap bytes for Pillow. Kept here so callers do not import io."""
+    return io.BytesIO(data)
