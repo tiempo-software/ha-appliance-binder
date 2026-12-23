@@ -53,6 +53,19 @@ class BinderEntity(BinderBaseEntity):
             entry_type=DeviceEntryType.SERVICE,
         )
 
+    async def async_added_to_hass(self) -> None:
+        """Binder-wide values change whenever any appliance's files do."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass, SIGNAL_FILES_UPDATED, self._handle_files_updated
+            )
+        )
+
+    @callback
+    def _handle_files_updated(self, _appliance_id: str) -> None:
+        self.async_write_ha_state()
+
 
 class ApplianceEntity(BinderBaseEntity):
     """An entity that belongs to one appliance device."""

@@ -18,6 +18,9 @@
       },
       "maintenance_due": {
         "default": "mdi:wrench-outline"
+      },
+      "storage_used": {
+        "default": "mdi:harddisk"
       }
     },
     "binary_sensor": {

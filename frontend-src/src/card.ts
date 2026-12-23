@@ -1,6 +1,7 @@
 import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { fetchAppliances, signFile, subscribeUpdates } from "./api";
+import { formatBytes } from "./format";
 import { CATEGORY_LABELS } from "./labels";
 import type { Appliance, HomeAssistant } from "./types";
 
@@ -41,7 +42,8 @@ const countLine = (a: Appliance): string => {
   const parts = [];
   if (docs) parts.push(docs === 1 ? "1 document" : `${docs} documents`);
   if (photos) parts.push(photos === 1 ? "1 photo" : `${photos} photos`);
-  return parts.join(", ");
+  const bytes = a.files.reduce((sum, f) => sum + f.size, 0);
+  return `${parts.join(", ")} · ${formatBytes(bytes)}`;
 };
 
 export class ApplianceBinderCard extends LitElement {

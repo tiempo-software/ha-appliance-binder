@@ -12,10 +12,11 @@ import {
   uploadFile,
 } from "./api";
 import "./appliance-form";
+import { formatBytes } from "./format";
 import { DOCUMENT_TYPES } from "./labels";
 import "./maintenance";
 import "./pdf-viewer";
-import type { Appliance, BinderConfig, HomeAssistant, MaintenanceTask, PanelInfo, Route, StoredFile } from "./types";
+import type { Appliance, BinderConfig, HomeAssistant, MaintenanceTask, PanelInfo, Route, StorageUsage, StoredFile } from "./types";
 
 // Re-sign a URL this long before it expires, and check this often.
 const SIGNED_URL_MARGIN_MS = 60_000;
@@ -34,9 +35,6 @@ interface Confirmation {
   action: () => Promise<void>;
   label?: string;
 }
-
-const formatBytes = (n: number) =>
-  n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
 
 const formatDate = (iso: string | null, language: string) =>
   iso ? new Date(`${iso}T00:00:00`).toLocaleDateString(language, { year: "numeric", month: "short", day: "numeric" }) : "";
@@ -162,6 +160,29 @@ export class ApplianceBinderPanel extends LitElement {
     nav .tools button {
       width: auto;
       display: inline-block;
+    }
+    nav .storage {
+      padding: 12px 16px 4px;
+      font-size: 13px;
+      color: var(--secondary-text-color);
+    }
+    nav .storage .total {
+      color: var(--primary-text-color);
+    }
+    /* How full the disk is, counting only what is still free plus the
+       binder's own files: the bar fills as the binder uses up the room. */
+    nav .storage .bar {
+      height: 6px;
+      margin: 6px 0;
+      border-radius: 3px;
+      overflow: hidden;
+      background: var(--divider-color);
+    }
+    nav .storage .bar span {
+      display: block;
+      height: 100%;
+      min-width: 2px;
+      background: var(--primary-color);
     }
     .title {
       display: flex;
@@ -710,6 +731,26 @@ export class ApplianceBinderPanel extends LitElement {
     </div>`;
   }
 
+  /** How much space the binder's files take, under the appliance list. */
+  private _renderStorage(storage: StorageUsage) {
+    if (!storage.files) return nothing;
+    const room = storage.free_bytes !== null ? storage.bytes + storage.free_bytes : null;
+    const share = room ? Math.min(100, (storage.bytes / room) * 100) : null;
+    const parts = [];
+    if (storage.documents) parts.push(`${storage.documents} ${storage.documents === 1 ? "document" : "documents"}, ${formatBytes(storage.document_bytes)}`);
+    if (storage.photos) parts.push(`${storage.photos} ${storage.photos === 1 ? "photo" : "photos"}, ${formatBytes(storage.photo_bytes)}`);
+    return html`<div class="storage">
+      <div><span class="total">${formatBytes(storage.bytes)}</span> in ${storage.files} ${storage.files === 1 ? "file" : "files"}</div>
+      <div>${parts.join(" · ")}</div>
+      ${share !== null && storage.free_bytes !== null
+        ? html`<div class="bar" role="img" aria-label=${`${share.toFixed(1)}% of the disk's remaining space`}>
+              <span style=${`width:${share}%`}></span>
+            </div>
+            <div>${formatBytes(storage.free_bytes)} still free on the disk</div>`
+        : nothing}
+    </div>`;
+  }
+
   private _renderList() {
     const canWrite = this._config?.can_write ?? false;
     const groups = new Map<string, Appliance[]>();
@@ -733,6 +774,7 @@ export class ApplianceBinderPanel extends LitElement {
     }
     return html`<nav>
       ${tools}
+      ${this._config ? this._renderStorage(this._config.storage) : nothing}
       ${[...groups.entries()]
         .sort(([a], [b]) => (a === "No area" ? 1 : b === "No area" ? -1 : a.localeCompare(b)))
         .map(
@@ -790,6 +832,9 @@ export class ApplianceBinderPanel extends LitElement {
           : nothing}
         ${a.warranty_end
           ? html`<dt>Warranty</dt><dd>${formatDate(a.warranty_end, lang)}. ${warrantyText(a)}</dd>`
+          : nothing}
+        ${a.files.length
+          ? html`<dt>Storage</dt><dd>${formatBytes(a.files.reduce((sum, f) => sum + f.size, 0))} in ${a.files.length} ${a.files.length === 1 ? "file" : "files"}</dd>`
           : nothing}
       </dl>
       ${a.notes ? html`<section><h2>Notes</h2><pre class="notes">${a.notes}</pre></section>` : nothing}

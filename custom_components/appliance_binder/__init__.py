@@ -119,6 +119,7 @@ async def async_setup_entry(
     entry.runtime_data = runtime
     await runtime.async_remove_orphans(hass)
     runtime.refresh()
+    await runtime.async_update_disk_free(hass)
     _LOGGER.debug(
         "Storing files in %s (%s) with %d appliance(s) and %d file(s)",
         root,

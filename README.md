@@ -3,7 +3,7 @@
 A Home Assistant integration for the appliances that have no network connection: the dishwasher, the furnace, the water heater, the mixer. Each one becomes a Home Assistant device with its manual, photos, model and serial numbers, purchase date, warranty and maintenance schedule attached.
 
 <!-- ha-marketplace:exclude-start -->
-> **Status:** phases 1 to 4 are built, pass their tests, and have been checked end to end in a live Home Assistant 2026.12.3. Not yet tried in the Companion apps. Not yet listed in the Marketplace. The implementation plan and what shipped so far are in [docs/planning/appliance-binder.md](docs/planning/appliance-binder.md); development notes are in [docs/development.md](docs/development.md).
+> **Status:** phases 1 to 5 are built, pass their tests, and have been checked end to end in a live Home Assistant 2026.12.3. Not yet tried in the Companion apps. Not yet listed in the Marketplace. The implementation plan and what shipped so far are in [docs/planning/appliance-binder.md](docs/planning/appliance-binder.md); development notes are in [docs/development.md](docs/development.md).
 <!-- ha-marketplace:exclude-end -->
 
 ## What it does
@@ -13,6 +13,7 @@ A Home Assistant integration for the appliances that have no network connection:
 - **A PDF viewer inside Home Assistant**, on every platform including the mobile apps, with page navigation, zoom and text search.
 - **Warranty tracking**: end date, days left, under warranty yes or no, and a count of warranties ending within 30 days.
 - **Maintenance**: recurring tasks per appliance ("replace furnace filter every 90 days"), a log of when each was done, suggested tasks per kind of appliance, a next-maintenance date per appliance, a calendar of due dates, a notification in Home Assistant on the day something is due, and a blueprint that sends the reminder to your phone ahead of time.
+- **Storage figures**: how much space the files take, in total and per appliance, so a stack of large PDFs or a lot of photos does not go unnoticed.
 - **A sidebar page** for browsing and editing, and **a dashboard card** that shows one appliance.
 
 ## Requirements
@@ -69,6 +70,12 @@ To keep files on a NAS, mount it under **Settings**, **System**, **Storage**, **
 
 Names, dates, warranty terms, maintenance tasks and the file list are kept in Home Assistant's own storage (`.storage/`), which every backup includes.
 
+### How much space is used
+
+The top of the appliance list shows the total ("2.4 MB in 5 files"), the split between documents and photos, and a bar of the binder's files against the room left on the disk that holds the storage folder, with the free space in figures. Each appliance's page shows its own total next to its other details, and the dashboard card shows it with the file counts.
+
+The same figures are the **Storage used** sensor on the Appliance Binder device, in megabytes with the counts as attributes, so a history graph card shows how the binder grows over time and an automation can warn when it passes a size you choose. Each appliance also has a **Storage used** sensor, turned off by default; enable it from the device page for a per-appliance figure.
+
 ## Maintenance
 
 Each appliance's page has a **Maintenance** section.
@@ -95,11 +102,12 @@ Every appliance device has:
 | Under warranty (binary sensor) | |
 | Photo (image) | The newest photo. |
 | Next maintenance (sensor) | The soonest due date across the appliance's tasks, with the task name as an attribute. |
+| Storage used (sensor) | Space taken by the appliance's files, in megabytes. Off by default. |
 | *Task* done (button) | One per maintenance task. Pressing it logs the task as done today. |
 
-The **Appliance Binder** service device has: **Appliances** (count), **Warranties ending within 30 days** (count), **Maintenance due** (count of due tasks, with their names as an attribute) and the **Maintenance** calendar, which holds one all-day event per due date for every task, named "Appliance: Task".
+The **Appliance Binder** service device has: **Appliances** (count), **Warranties ending within 30 days** (count), **Maintenance due** (count of due tasks, with their names as an attribute), **Storage used** (megabytes, with file counts, bytes per kind and the disk's free space as attributes) and the **Maintenance** calendar, which holds one all-day event per due date for every task, named "Appliance: Task".
 
-Nothing is polled. Entities update when something changes in the binder and at midnight, when dates roll over.
+Nothing is polled. Entities update when something changes in the binder and at midnight, when dates roll over. Storage figures come from the binder's own index of files, not from scanning the disk; the free space is read after each upload and delete.
 
 ## Actions
 

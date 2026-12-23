@@ -31,7 +31,7 @@ from .const import (
     SUBENTRY_TYPE_APPLIANCE,
     TASK_HISTORY_LIMIT,
 )
-from .models import Appliance, MaintenanceTask, StoredFile, utcnow_iso
+from .models import Appliance, MaintenanceTask, StorageUsage, StoredFile, utcnow_iso
 from .store import FileStore
 
 _LOGGER = logging.getLogger(__name__)
@@ -95,6 +95,9 @@ class BinderRuntime:
     store: FileStore
     is_default_root: bool
     appliances: dict[str, Appliance] = field(default_factory=dict)
+    # Free space on the disk that holds the storage folder, refreshed after
+    # every upload and delete. None when it cannot be read.
+    disk_free: int | None = None
 
     # Appliances.
 
@@ -114,6 +117,21 @@ class BinderRuntime:
     def appliance(self, appliance_id: str) -> Appliance | None:
         """Return one appliance or None."""
         return self.appliances.get(appliance_id)
+
+    def storage(self) -> StorageUsage:
+        """Space taken by every file in the binder."""
+        return StorageUsage.of(f for a in self.appliances.values() for f in a.files)
+
+    async def async_update_disk_free(self, hass: HomeAssistant) -> None:
+        """Read the free space on the storage folder's disk."""
+
+        def _free() -> int | None:
+            try:
+                return shutil.disk_usage(self.root).free
+            except OSError:
+                return None
+
+        self.disk_free = await hass.async_add_executor_job(_free)
 
     def subentry_for(self, appliance_id: str) -> ConfigSubentry | None:
         """Return the subentry that holds an appliance."""
@@ -203,6 +221,7 @@ class BinderRuntime:
     async def _async_record(self, hass: HomeAssistant, stored: StoredFile) -> None:
         await self.store.async_add(stored)
         self.refresh()
+        await self.async_update_disk_free(hass)
         self.notify(hass, stored.appliance_id)
         _LOGGER.info(
             "Stored %s %s (%d bytes) for appliance %s",
@@ -228,6 +247,7 @@ class BinderRuntime:
             return None
         await hass.async_add_executor_job(fs.delete_file, self.root, stored)
         self.refresh()
+        await self.async_update_disk_free(hass)
         self.notify(hass, stored.appliance_id)
         _LOGGER.info(
             "Deleted %s %s from appliance %s",

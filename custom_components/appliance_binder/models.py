@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import calendar
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, field, fields
 from datetime import date, datetime, timedelta
 from typing import Any, Self
@@ -112,6 +112,42 @@ class MaintenanceTask:
         return days is not None and days <= 0
 
 
+@dataclass(frozen=True, slots=True)
+class StorageUsage:
+    """How much space a set of files takes, split by kind."""
+
+    files: int = 0
+    bytes: int = 0
+    documents: int = 0
+    document_bytes: int = 0
+    photos: int = 0
+    photo_bytes: int = 0
+
+    @classmethod
+    def of(cls, files: Iterable[StoredFile]) -> StorageUsage:
+        """Total up a list of files."""
+        docs = doc_bytes = photos = photo_bytes = 0
+        for f in files:
+            if f.kind == "document":
+                docs += 1
+                doc_bytes += f.size
+            else:
+                photos += 1
+                photo_bytes += f.size
+        return cls(
+            files=docs + photos,
+            bytes=doc_bytes + photo_bytes,
+            documents=docs,
+            document_bytes=doc_bytes,
+            photos=photos,
+            photo_bytes=photo_bytes,
+        )
+
+    def as_dict(self) -> dict[str, int]:
+        """Plain dict for the WebSocket API and entity attributes."""
+        return asdict(self)
+
+
 @dataclass(slots=True, kw_only=True)
 class Appliance:
     """A typed view of an appliance subentry."""
@@ -185,6 +221,11 @@ class Appliance:
         if not dated:
             return None
         return min(dated, key=lambda t: t.next_due or date.max)
+
+    @property
+    def storage(self) -> StorageUsage:
+        """Space taken by this appliance's files."""
+        return StorageUsage.of(self.files)
 
     @property
     def documents(self) -> list[StoredFile]:

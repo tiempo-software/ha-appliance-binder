@@ -77,6 +77,7 @@ def ws_config(
             "can_write": runtime.can_write(connection.user),
             "is_default_root": runtime.is_default_root,
             "entry_id": runtime.entry.entry_id,
+            "storage": {**runtime.storage().as_dict(), "free_bytes": runtime.disk_free},
             "areas": areas,
             "suggested_tasks": {
                 category: [{"name": n, "interval_days": d} for n, d in tasks]

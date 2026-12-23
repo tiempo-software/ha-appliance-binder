@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Phases 1 to 4 built, 2026-12-22 to 2026-12-23. Apache-2.0 licensed. Ready to publish once the repository is public and a release is cut. See What shipped |
+| **Status** | Phases 1 to 5 built, 2026-12-22 to 2026-12-23. Apache-2.0 licensed. Ready to publish once the repository is public and a release is cut. See What shipped |
 | **Asked for by** | Adrian, 2026-12-22 |
 | **For** | Household admins (add and manage appliances); household members (look things up on phone or wall tablet); automations |
 | **Depends on** | Nothing blocking. Open questions 2, 3, 7 to 11 use their defaults. Target platform: Home Assistant 2026.12 |
@@ -37,7 +37,7 @@ Non-goals (for now):
 - Looking up manuals online. Notice Facile already does this and works on any device with a manufacturer and model, so it works on ours.
 - Controlling anything. These appliances have no API.
 
-Later, after phase 4 (asked by Adrian, 2026-12-23): a **storage overview**, showing how many files of each type the binder holds and the space they use, in total and per appliance. Probably a sensor (`Storage used`, bytes, with counts per type as attributes) plus a line in the panel's list header. The file index already records every file's size and type, so this is a read of the index, no new storage. Not started.
+The **storage overview** that was listed here as later work became phase 5 on 2026-12-23. See What shipped.
 
 ## Options
 
@@ -297,6 +297,13 @@ Phase 4 (publishing):
 - [x] Documentation covers installation, every setup and options field, removal, data update behaviour, supported file types, limitations and troubleshooting.
 - [ ] Listed in the Marketplace catalog. Needs: public repository with description and topics, a published release, the HACS action passing, a pull request to hacs/default from a personal account. Not started; the repository is private.
 
+Phase 5 (storage figures, asked by Adrian 2026-12-23 so that people who never look at a dashboard still notice a stack of large PDFs or photos):
+
+- [x] `sensor.appliance_binder_storage_used` reports the total bytes of every stored file as a data-size measurement in megabytes, with file counts, bytes per kind and the disk's free space as attributes, and changes after an upload and a delete.
+- [x] Each appliance has a diagnostic `Storage used` sensor that is off by default and reports its own total once enabled.
+- [x] The panel shows the total, the split by kind and the free space at the top of the appliance list, and each appliance's page shows its own total. The dashboard card shows the size with the file counts.
+- [x] The figures come from the file index; no disk scan.
+
 ## Rough size
 
 **Large.** Roughly four to six weeks of part-time work across the four phases. Phase 1 is about two weeks on its own. The drivers are, in order: the frontend panel with a bundled PDF.js viewer and a production build; upload hardening and image processing with tests; config and subentry flows with full test coverage; and keeping pace with the monthly Home Assistant release during the build. Maintenance (phase 3) is comparatively small once the data model exists.
@@ -336,6 +343,8 @@ Home Assistant 2026.12 no longer takes `http:` settings from YAML without an in-
 **Phase 4, 2026-12-23.** Publishing, checked against the Marketplace guides (integrations, repository structure, releases, catalog, validation, hacs.json, brands, categories and manifest references, read 2026-12-23). Since Home Assistant 2026.3 a custom integration ships its own brand images in `custom_components/<domain>/brand/` and core's `brands` component serves them from there, so nothing goes to the brands repository; the artwork moved from `brands/` into that folder with `icon.png`, `icon@2x.png`, `logo.png`, `logo@2x.png` and a `dark_logo` pair with a white wordmark for dark themes, rendered by `scripts/render_brand.py` from `scripts/brand_icon.svg`. A test fetches each through `/api/brands/integration/appliance_binder/`. `manifest.json` already carried two valid categories (`appliances_cleaning`, `productivity_information.documents_photos`). `hacs.json` is down to the documented keys (`name`, `homeassistant`). The README was rewritten as the user documentation the Marketplace shows (installation, every appliance field, files and limits, where files live, maintenance, entities, actions, card, options, removal, limitations, troubleshooting), with the status note, custom-repository steps and developer sections wrapped in `ha-marketplace:exclude` markers; the developer material moved to `docs/development.md`, which also documents releasing (manifest `version` must equal the release tag, checked by the release workflow, which no longer rewrites the manifest) and the catalog submission steps.
 
 Later the same day: Apache-2.0 chosen and `LICENSE` added; the repository got its description and topics; the codeowner changed to `@adrian-sanabriadiaz`, the account that owns the organization and authored every commit, so it can open the hacs/default pull request as the repository owner. Still to do by Adrian: make the repository public, publish the first release, open the pull request.
+
+**Phase 5, 2026-12-23.** Storage figures, built to the design discussed with Adrian the same day: sensors first so every built-in card and the history graph work, text in the panel for people who never open a dashboard, no custom chart. `StorageUsage` totals a list of files by kind; the runtime exposes the binder-wide total and reads the storage disk's free space (`shutil.disk_usage`) at setup and after each upload and delete, `None` when unreadable. The binder device gets `Storage used` (device class data size, state class measurement, bytes reported and shown as megabytes, so long-term statistics record growth) with `files`, `documents`, `document_bytes`, `photos`, `photo_bytes` and `free_bytes` attributes; each appliance gets the same sensor as a diagnostic entity disabled by default. Binder entities now also redraw on the files-updated signal. The WebSocket config carries the same figures; the panel shows "2.4 MB in 5 files", the per-kind split and the free space above the appliance list, each appliance page has a Storage row, and the card appends the size to its file counts. A documents-versus-photos bar was tried first and dropped at Adrian's request: a bar reads as "how full", and the split by kind answers no such question. The bar now shows the binder's files against the room left on the disk (files plus free space), which is the one fullness that matters here. Sizes use decimal units throughout to match Home Assistant's data size conversion. Tests: 5 new, 107 total.
 
 Not yet verified:
 

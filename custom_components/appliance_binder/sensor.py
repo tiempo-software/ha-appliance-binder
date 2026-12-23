@@ -1,4 +1,4 @@
-"""Sensors: warranty and maintenance dates per appliance, counts for the binder."""
+"""Sensors: warranty, maintenance and storage per appliance, plus binder totals."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from homeassistant.components.sensor import (
     SensorEntity,
     SensorStateClass,
 )
-from homeassistant.const import EntityCategory, UnitOfTime
+from homeassistant.const import EntityCategory, UnitOfInformation, UnitOfTime
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -40,6 +40,7 @@ async def async_setup_entry(
             ApplianceCountSensor(runtime),
             WarrantiesExpiringSoonSensor(runtime),
             MaintenanceDueSensor(runtime),
+            StorageUsedSensor(runtime),
         ]
     )
     for subentry in entry.subentries.values():
@@ -51,6 +52,7 @@ async def async_setup_entry(
                 WarrantyEndSensor(runtime, appliance),
                 WarrantyDaysLeftSensor(runtime, appliance),
                 NextMaintenanceSensor(runtime, appliance),
+                ApplianceStorageSensor(runtime, appliance),
             ],
             config_subentry_id=subentry.subentry_id,
         )
@@ -214,3 +216,57 @@ class MaintenanceDueSensor(_TasksMixin, BinderEntity):
     def extra_state_attributes(self) -> dict[str, list[str]]:
         """The due tasks as "Appliance: task"."""
         return {"tasks": self._due()}
+
+
+class _StorageMixin(SensorEntity):
+    """Bytes on disk, shown in megabytes, with long-term statistics."""
+
+    _attr_device_class = SensorDeviceClass.DATA_SIZE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = UnitOfInformation.BYTES
+    _attr_suggested_unit_of_measurement = UnitOfInformation.MEGABYTES
+    _attr_suggested_display_precision = 1
+
+
+class StorageUsedSensor(BinderEntity, _StorageMixin):
+    """Space taken by every file in the binder."""
+
+    def __init__(self, runtime: BinderRuntime) -> None:
+        """Initialise."""
+        super().__init__(runtime, "storage_used")
+
+    @property
+    def native_value(self) -> int:
+        """Total bytes."""
+        return self._runtime.storage().bytes
+
+    @property
+    def extra_state_attributes(self) -> dict[str, int | None]:
+        """Counts and bytes per kind, and free space on the disk."""
+        usage: dict[str, int | None] = dict(self._runtime.storage().as_dict())
+        del usage["bytes"]
+        usage["free_bytes"] = self._runtime.disk_free
+        return usage
+
+
+class ApplianceStorageSensor(ApplianceEntity, _StorageMixin):
+    """Space taken by one appliance's files. Off by default."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_entity_registry_enabled_default = False
+
+    def __init__(self, runtime: BinderRuntime, appliance: Appliance) -> None:
+        """Initialise."""
+        super().__init__(runtime, appliance, "storage_used")
+
+    @property
+    def native_value(self) -> int:
+        """Total bytes."""
+        return self.appliance.storage.bytes
+
+    @property
+    def extra_state_attributes(self) -> dict[str, int]:
+        """Counts and bytes per kind."""
+        usage = self.appliance.storage.as_dict()
+        del usage["bytes"]
+        return usage

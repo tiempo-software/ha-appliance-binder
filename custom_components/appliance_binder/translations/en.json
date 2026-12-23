@@ -121,6 +121,9 @@
       },
       "maintenance_due": {
         "name": "Maintenance due"
+      },
+      "storage_used": {
+        "name": "Storage used"
       }
     },
     "binary_sensor": {

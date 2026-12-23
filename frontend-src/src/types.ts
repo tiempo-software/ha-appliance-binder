@@ -90,10 +90,21 @@ export interface Area {
   name: string;
 }
 
+export interface StorageUsage {
+  files: number;
+  bytes: number;
+  documents: number;
+  document_bytes: number;
+  photos: number;
+  photo_bytes: number;
+  free_bytes: number | null;
+}
+
 export interface BinderConfig {
   can_write: boolean;
   is_default_root: boolean;
   entry_id: string;
+  storage: StorageUsage;
   areas: Area[];
   suggested_tasks: Record<string, SuggestedTask[]>;
 }
