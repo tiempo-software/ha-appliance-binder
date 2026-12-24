@@ -106,26 +106,29 @@ async def async_apply_appliance_changes(
 ) -> ApplianceChanges:
     """Bring devices, entities, files and notifications in step with the subentries.
 
-    Safe to call more than once for the same change: a second call finds
-    nothing to do. Home Assistant itself removes the device and entities of a
-    removed subentry.
+    Safe to call more than once for the same change. Removing a subentry
+    also fires the entry's update listener, so this often runs twice for one
+    change: the second call waits for the first and then finds nothing to do.
+    Home Assistant itself removes the device and entities of a removed
+    subentry.
     """
-    changes = runtime.sync_appliances()
-    if not changes:
+    async with runtime.apply_lock:
+        changes = runtime.sync_appliances()
+        if not changes:
+            return changes
+        for appliance_id in changes.removed:
+            count = await runtime.async_delete_appliance_files(hass, appliance_id)
+            _LOGGER.info("Deleted appliance %s and its %d file(s)", appliance_id, count)
+        for appliance_id in changes.added:
+            appliance = runtime.appliance(appliance_id)
+            if appliance is not None:
+                _create_device(hass, entry, runtime, appliance)
+        for appliance_id, previous in changes.changed.items():
+            appliance = runtime.appliance(appliance_id)
+            if appliance is not None:
+                _update_device(hass, entry, runtime, appliance, previous)
+        runtime.notify_appliances(hass, changes)
         return changes
-    for appliance_id in changes.removed:
-        count = await runtime.async_delete_appliance_files(hass, appliance_id)
-        _LOGGER.info("Deleted appliance %s and its %d file(s)", appliance_id, count)
-    for appliance_id in changes.added:
-        appliance = runtime.appliance(appliance_id)
-        if appliance is not None:
-            _create_device(hass, entry, runtime, appliance)
-    for appliance_id, previous in changes.changed.items():
-        appliance = runtime.appliance(appliance_id)
-        if appliance is not None:
-            _update_device(hass, entry, runtime, appliance, previous)
-    runtime.notify_appliances(hass, changes)
-    return changes
 
 
 @callback

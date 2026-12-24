@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field, replace
 from datetime import date
 import logging
@@ -123,6 +124,9 @@ class BinderRuntime:
     # The options the entry was set up with. A change to them reloads the
     # entry; a change to the subentries is applied in place.
     options: dict[str, Any] = field(init=False)
+    # Held while subentry changes are applied, so a caller that finds
+    # nothing left to do still waits for the deletion already in progress.
+    apply_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     def __post_init__(self) -> None:
         """Remember the options this runtime was built from."""

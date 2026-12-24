@@ -3,6 +3,8 @@
 from http import HTTPStatus
 import io
 import json
+import time
+from unittest.mock import patch
 import zipfile
 
 from homeassistant.config_entries import ConfigEntryState
@@ -391,6 +393,34 @@ async def test_delete_appliance(
         ws, {"type": "appliance_binder/appliances/delete", "appliance_id": FURNACE_ID}
     )
     assert msg["error"]["code"] == "not_found"
+
+
+async def test_delete_answers_after_files_are_gone(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """Removing the subentry also fires the entry's update listener, which
+    may start the deletion first. The answer must still wait for the folder."""
+    stored = await _add_pdf(hass, setup_entry, FURNACE_ID, "Manual.pdf")
+    root = setup_entry.runtime_data.root
+    folder = fs.appliance_dir(root, FURNACE_ID)
+    assert fs.file_path(root, stored).is_file()
+
+    real_delete = fs.delete_appliance_dir
+
+    def slow_delete(root, appliance_id):
+        time.sleep(0.3)
+        real_delete(root, appliance_id)
+
+    ws = await hass_ws_client(hass)
+    with patch.object(fs, "delete_appliance_dir", slow_delete):
+        msg = await _call(
+            ws,
+            {"type": "appliance_binder/appliances/delete", "appliance_id": FURNACE_ID},
+        )
+    assert msg["success"], msg
+    assert not folder.exists()
 
 
 async def test_writes_respect_admin_only(
